@@ -1,4 +1,5 @@
-# One Linux machine per person at Azure. Coder keeps the state; the login comes from ARM_* variables of the Coder server.
+# A Linux machine at Azure; a person can have several. Coder keeps the state; the login comes from ARM_* variables of
+# the Coder server.
 # What an installation needs for this template: README.md beside this file.
 # "Stop" releases the machine (deallocate) and keeps its disk with everything on it.
 terraform {
@@ -87,11 +88,14 @@ data "coder_parameter" "size" {
 }
 
 locals {
-  # From Coder's fixed number of the machine: a new user name must not lead to a new machine
+  # From Coder's id of the machine: different for every machine, and the same after a new name of machine or person
   name = "coder-${data.coder_workspace.me.id}"
+  # Azure's DNS wants a different host name for every machine in a network, and two people may choose the same name.
+  # At most 63 characters, the limit of a DNS label (Coder allows 32 for each of the two names)
+  host_name = trimsuffix(substr(lower("${data.coder_workspace_owner.me.name}-${data.coder_workspace.me.name}"), 0, 63), "-")
   tags = {
     owner = data.coder_workspace_owner.me.name
-    # When Azure itself switches the machine off (policy coder-off-after-23h): 23 hours after this start, UTC
+    # For a switch-off by Azure itself, if the installation has one (README.md): 23 hours after this start, UTC
     off-at = formatdate("hhmm", timeadd(plantimestamp(), "-1h"))
   }
 }
@@ -173,7 +177,7 @@ resource "azurerm_network_interface" "machine" {
 
 resource "azurerm_linux_virtual_machine" "machine" {
   name                  = local.name
-  computer_name         = "linux"
+  computer_name         = local.host_name
   location              = var.location
   resource_group_name   = var.resource_group
   size                  = data.coder_parameter.size.value
@@ -212,13 +216,6 @@ resource "azurerm_linux_virtual_machine" "machine" {
       name, computer_name, location, resource_group_name, admin_username, admin_ssh_key,
       user_data, os_disk, source_image_reference,
     ]
-
-    # Names are unique per person, so this is also the limit of one machine per person. No template ID: Coder only
-    # checks a new template, with the made-up name "default"
-    precondition {
-      condition     = data.coder_workspace.me.name == "linux" || data.coder_workspace.me.template_id == ""
-      error_message = "The machine must have the name \"linux\". Each person can have one."
-    }
   }
 }
 
