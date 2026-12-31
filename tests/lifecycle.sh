@@ -29,6 +29,9 @@ done
 store() { curl -fsS --cacert "$work/cert.pem" "https://localhost:$port/_store"; }
 machine() { store | jq -r ".objects | to_entries[] | select(.key | contains(\"/virtualmachines/\")) | .value | $1"; }
 power() { store | jq -r '.power | to_entries[].value'; }
+addresses() { store | jq '[.objects | keys[] | select(contains("/publicipaddresses/"))] | length'; }
+card_address() { store | jq -r '.objects | to_entries[] | select(.key | contains("/networkinterfaces/")) |
+  .value.properties.ipConfigurations[0].properties.publicIPAddress.id // "none"'; }
 
 # A login and ids that exist nowhere
 export SSL_CERT_FILE="$work/cert.pem" ARM_METADATA_HOSTNAME="localhost:$port"
@@ -78,6 +81,21 @@ off_at=$(machine '.tags["off-at"]')
 for ago in 60 61 62; do [ "$off_at" = "$(date -u -d "$ago minutes ago" +%H%M)" ] && off_at=right; done
 [ "$off_at" = right ] || fail "off-at is $off_at at $(date -u +%H%M)"
 ok "create: running, off-at set"
+[ "$(addresses) $(card_address)" = "0 none" ] || fail "a public address without the setting"
+ok "no public address unless asked for"
+
+export TF_VAR_public_ip=true
+build start Standard_E2as_v5
+[ "$(addresses)" = 1 ] && [ "$(card_address)" != none ] || fail "switched on: no public address on the card"
+[ "$(machine .properties.vmId)" = "$id" ] || fail "switching the address on replaced the machine"
+ok "public address switched on: same machine"
+
+export TF_VAR_public_ip=false
+build start Standard_E2as_v5
+[ "$(addresses) $(card_address)" = "0 none" ] || fail "switched off: the public address is still there"
+[ "$(machine .properties.vmId)" = "$id" ] || fail "switching the address off replaced the machine"
+ok "public address switched off: same machine"
+export TF_VAR_public_ip=true # the machine is deleted with its address
 
 build stop Standard_E2as_v5
 [ "$(power)" = deallocated ] || fail "stop: machine is $(power)"

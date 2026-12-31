@@ -12,13 +12,14 @@ coding agents: Codex, Claude Code and Pi.
 ## What a machine does
 
 - **Sizes:** small (2 processors, 16 GB), medium (4, 32 GB), large (8, 32 GB). Changeable later; the machine restarts.
-- **Disk:** 128 GB (Standard SSD). A stop releases the machine (deallocate): computing is not billed, the disk and the
-  public address are. Programs, Docker images and files are there again at the next start.
+- **Disk:** 128 GB (Standard SSD). A stop releases the machine (deallocate): computing is not billed, the disk (and a
+  public IP, if the machine has one) is. Programs, Docker images and files are there again at the next start.
 - **Newer template versions** never replace an existing machine: its system image, disk, name, user, subnet and
   first-boot script stay as created. Size and tags follow the template, and `start.sh` runs at every start, so new tools and
   settings reach old machines too.
 - **Name:** a machine must be called `linux`, so each person has at most one.
-- **Delete** removes the machine, its disk, network card and public address. Work that was not uploaded is gone.
+- **Public IP:** none by default; see [The way to the internet](#the-way-to-the-internet).
+- **Delete** removes the machine, its disk, network card and public IP. Work that was not uploaded is gone.
 
 ## Long jobs: `atwork`
 
@@ -39,16 +40,35 @@ the last report. The command keeps its own output, signals and exit code.
   `ARM_SUBSCRIPTION_ID`.
 - The Coder server can get the providers `coder/coder` and `hashicorp/azurerm` from registry.terraform.io or from a
   mirror of yours.
-- The machines can reach Coder's access URL.
+- The machines can reach Coder's access URL, through your network or over the internet.
 
 **Azure**
 
-- A resource group for the machines. The login needs the role "Virtual Machine Contributor" on it, and the right to
-  create and delete public IP addresses (`Microsoft.Network/publicIPAddresses/write` and `/delete`). It needs nothing
-  outside the group.
-- A subnet for the machines. Each machine gets its own Standard public address as its way to the internet. **Put a
-  network security group on the subnet:** its rules are what keeps others out and what the machines can reach. The
-  template creates none.
+- A resource group for the machines. The login needs the role "Virtual Machine Contributor" on it. That is enough for
+  a subnet in the same group; for a subnet elsewhere it also needs the right to join it
+  (`Microsoft.Network/virtualNetworks/subnets/join/action`).
+- A subnet for the machines, with a way to the internet (next section). **Put a network security group on it:** its
+  rules are what keeps others out and what the machines can reach. The template creates none.
+
+### The way to the internet
+
+A machine installs Docker, Node.js and the agents at its first start, from Ubuntu's package servers, nodejs.org and npm.
+So it needs a way out, from one of these:
+
+- **Your network** (default, `public_ip = false`): for example a NAT gateway on the subnet, or a route through your
+  firewall. A new subnet of Azure may have none
+  ([default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access)).
+- **A public IP per machine** (`public_ip = true`): each machine gets its own Standard public address, billed also
+  while it is stopped. Only then the login also needs `Microsoft.Network/publicIPAddresses/write` and `/delete` on the
+  group.
+
+Without a way out, the first start fails and the start log in Coder ends with `SETUP FAILED` and the reason; restart
+the machine once the way is there. If the machine cannot reach Coder either, the agent never connects and Coder shows
+no log; the workspace page says whether the machine has a public IP.
+
+A change of `public_ip` reaches an existing machine when it is updated to the newly pushed version: it gets an address,
+or gives its address back, and stays the same machine. To switch it off again, push with `public_ip=false`, and leave
+the right to delete addresses until every machine has been updated or deleted.
 
 **A model gateway and a search server** for the agents:
 
@@ -70,6 +90,7 @@ starts, and the start log says what is missing.
 | `resource_group` | resource group of the machines |
 | `location` | its region |
 | `subnet_id` | full id of the subnet |
+| `public_ip` | optional, `true` or `false` (default): see [The way to the internet](#the-way-to-the-internet) |
 | `gateway_url` | `https://llm.example.com`, without a slash at the end |
 | `bql_url` | `https://search.example.com`, without a slash at the end |
 
@@ -84,6 +105,7 @@ coder templates push azure-linux -d azure-linux \
 coder templates edit azure-linux --default-ttl 2h --activity-bump 2h
 ```
 
+Add `--variable public_ip=true` if the subnet has no way to the internet of its own.
 `--variables-file <file>` takes the same values from a file. The second command is the idle rule: a machine is stopped
 2 hours after the last use. A person can change this for the own machine in Coder (only Coder's paid edition can
 forbid that).

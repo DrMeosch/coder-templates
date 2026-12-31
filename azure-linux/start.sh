@@ -9,6 +9,9 @@ node_sha256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 agents="@openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358 @earendil-works/pi-coding-agent@1.12.0"
 packages="docker.io docker-buildx docker-compose-v2 git jq build-essential python3-venv ripgrep unzip xz-utils"
 
+# The installs below are the only part that needs the internet. If one fails, the start log in Coder says what to do
+trap 'echo "SETUP FAILED: an install did not finish, see above. It needs a way to the internet (Ubuntu, nodejs.org, npm): if this machine has none, ask your Coder administrator for one (the network, or the template setting public_ip). Then restart the machine." >&2' ERR
+
 # A stop can cut any install short, so each step notes that it is done only after it has finished
 if [ "$(cat /usr/local/share/coder-packages 2>/dev/null)" != "$packages" ]; then
   # Finishes an interrupted run. If another one holds the lock, apt-get below waits for it
@@ -38,6 +41,7 @@ if [ "$(cat /usr/local/share/coder-agents 2>/dev/null)" != "$agents" ]; then
   sudo /usr/local/bin/npm install --global --no-fund --no-audit $agents
   echo "$agents" | sudo tee /usr/local/share/coder-agents >/dev/null
 fi
+trap - ERR
 
 # Codex. System files, so ~/.codex stays the person's own. The rule is needed because Codex refuses "rm -f" when it
 # may not ask, even with full access.

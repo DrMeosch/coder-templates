@@ -35,6 +35,12 @@ variable "subnet_id" {
   description = "Full id of an existing subnet for the machines. Its firewall rules decide what they can reach."
 }
 
+variable "public_ip" {
+  type        = bool
+  description = "Give each machine its own public address as its way to the internet. Off: the subnet has to provide one."
+  default     = false
+}
+
 variable "gateway_url" {
   type        = string
   description = "Address of the model gateway, without a slash at the end."
@@ -121,7 +127,9 @@ resource "coder_app" "work" {
   command      = "ps -fu coder"
 }
 
-resource "azurerm_public_ip" "machine" { # the way out to the internet; the firewall rules let nothing in
+resource "azurerm_public_ip" "machine" { # a way out to the internet; the firewall rules let nothing in
+  count = var.public_ip ? 1 : 0
+
   name                = "${local.name}-ip"
   location            = var.location
   resource_group_name = var.resource_group
@@ -130,7 +138,9 @@ resource "azurerm_public_ip" "machine" { # the way out to the internet; the fire
   tags                = { owner = local.tags.owner }
 
   lifecycle {
-    ignore_changes = [name, location, resource_group_name]
+    # When public_ip is switched off, the card must let go of the address before Azure allows deleting it
+    create_before_destroy = true
+    ignore_changes        = [name, location, resource_group_name]
   }
 }
 
@@ -144,7 +154,7 @@ resource "azurerm_network_interface" "machine" {
     name                          = "internal"
     subnet_id                     = var.subnet_id
     private_ip_address_allocation = "Dynamic"
-    public_ip_address_id          = azurerm_public_ip.machine.id
+    public_ip_address_id          = one(azurerm_public_ip.machine[*].id)
   }
 
   lifecycle {
@@ -201,6 +211,16 @@ resource "azurerm_linux_virtual_machine" "machine" {
       condition     = data.coder_workspace.me.name == "linux" || data.coder_workspace.me.template_id == ""
       error_message = "The machine must have the name \"linux\". Each person can have one."
     }
+  }
+}
+
+# On the workspace page, also when the agent never connects: then a missing way out of the network is the first suspect
+resource "coder_metadata" "machine" {
+  resource_id = azurerm_linux_virtual_machine.machine.id
+
+  item {
+    key   = "Public IP"
+    value = var.public_ip ? "yes" : "none, the network has to provide the internet"
   }
 }
 

@@ -74,6 +74,12 @@ class Handler(BaseHTTPRequestHandler):
             if method in ("PUT", "PATCH"):
                 return self.write(path, json.loads(raw or b"{}"))
             if method == "DELETE":
+                # As Azure does: an address that a network card still holds cannot be deleted
+                if "/publicipaddresses/" in key and any(
+                        ip["properties"].get("publicIPAddress", {}).get("id", "").lower() == key
+                        for card in store.values()
+                        for ip in card["properties"].get("ipConfigurations", [])):
+                    return self.out(400, {"error": {"code": "PublicIPAddressCannotBeDeleted", "message": path}})
                 store.pop(key, None)
                 power.pop(key, None)
                 return self.out(200)
