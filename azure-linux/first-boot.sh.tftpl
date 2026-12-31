@@ -1,0 +1,30 @@
+#!/bin/bash
+# Runs once, as root, at the first boot: the user and Coder's agent. Everything else is in start.sh, which Coder runs
+# at every start, so that a newer template also reaches machines that exist already.
+exec >/var/log/first-boot.log 2>&1
+set -x
+rm -f /home/azadmin/.ssh/authorized_keys
+groupadd --system docker # before the agent starts: a running process does not learn of a new group
+useradd --create-home --shell /bin/bash --groups docker coder
+echo 'coder ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/coder
+echo '${init_script}' | base64 -d >/opt/coder-init
+chmod 755 /opt/coder-init
+# The unit is adapted from Coder's azure-linux template (Apache-2.0, see NOTICE in this repository)
+cat >/etc/systemd/system/coder-agent.service <<'S'
+[Unit]
+Description=Coder agent
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=coder
+WorkingDirectory=/home/coder
+ExecStart=/opt/coder-init
+Restart=always
+RestartSec=10
+KillMode=process
+OOMScoreAdjust=-900
+[Install]
+WantedBy=multi-user.target
+S
+systemctl daemon-reload
+systemctl enable --now coder-agent

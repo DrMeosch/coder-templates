@@ -1,0 +1,31 @@
+name: checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3 # the one inside Coder 2.40.4
+          terraform_wrapper: false
+      - run: actionlint_version=1.7.7 && curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}/actionlint_${actionlint_version}_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP" actionlint && "$RUNNER_TEMP/actionlint"
+      - run: terraform fmt -check -recursive -diff
+      - run: shellcheck azure-linux/start.sh azure-linux/atwork tests/*.sh
+      - run: tests/test-atwork.sh azure-linux/atwork
+      - run: tests/lifecycle.sh
+      # Coder servers also run on arm64: the lock file has to name the providers' checksums for both
+      - run: terraform -chdir=azure-linux providers lock -platform=linux_amd64 -platform=linux_arm64 && git diff --exit-code
