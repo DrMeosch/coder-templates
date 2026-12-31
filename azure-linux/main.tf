@@ -127,11 +127,19 @@ resource "coder_app" "work" {
   command      = "ps -fu coder"
 }
 
+resource "terraform_data" "region" {
+  input = var.location
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
 resource "azurerm_public_ip" "machine" { # a way out to the internet; the firewall rules let nothing in
   count = var.public_ip ? 1 : 0
 
   name                = "${local.name}-ip"
-  location            = var.location
+  location            = terraform_data.region.output
   resource_group_name = var.resource_group
   allocation_method   = "Static"
   sku                 = "Standard"

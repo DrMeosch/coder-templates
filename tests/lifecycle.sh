@@ -97,6 +97,12 @@ build start Standard_E2as_v5
 ok "public address switched off: same machine"
 export TF_VAR_public_ip=true # the machine is deleted with its address
 
+TF_VAR_location=northeurope build start Standard_E2as_v5
+region=$(store | jq -r '[.objects | to_entries[] | select(.key | contains("/publicipaddresses/")) | .value.location] | join(" ")')
+[ "$region" = westeurope ] || fail "address of a machine in westeurope created in: $region"
+[ "$(machine .properties.vmId)" = "$id" ] || fail "an address after a move replaced the machine"
+ok "public address after a move: in the machine's region"
+
 build stop Standard_E2as_v5
 [ "$(power)" = deallocated ] || fail "stop: machine is $(power)"
 [ "$(machine .properties.vmId)" = "$id" ] || fail "stop replaced the machine"
