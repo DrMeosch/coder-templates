@@ -86,7 +86,7 @@ ok "no public address unless asked for"
 
 export TF_VAR_public_ip=true
 build start Standard_E2as_v5
-[ "$(addresses)" = 1 ] && [ "$(card_address)" != none ] || fail "switched on: no public address on the card"
+[[ $(addresses) = 1 && $(card_address) != none ]] || fail "switched on: no public address on the card"
 [ "$(machine .properties.vmId)" = "$id" ] || fail "switching the address on replaced the machine"
 ok "public address switched on: same machine"
 
