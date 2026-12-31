@@ -1,0 +1,35 @@
+#!/bin/bash
+# atwork <command> [arguments]: runs the command and tells Coder "working" until it ends, so that the machine is not
+# switched off meanwhile, also when no chat follows it. Coder's 2 hours start again after the last report.
+# The command takes the place of this script (same process), so signals, terminal and exit code are its own.
+if [ $# -eq 0 ]; then
+  echo "usage: atwork <command> [arguments]" >&2
+  exit 2
+fi
+
+report() {
+  curl -fsS -m 10 -o /dev/null -X PATCH "${CODER_AGENT_URL%/}/api/v2/workspaceagents/me/app-status" \
+    -H "Coder-Session-Token: $CODER_AGENT_TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"app_slug\":\"work\",\"state\":\"$1\",\"message\":\"$1\"}"
+}
+
+report working ||
+  echo "atwork: Coder did not take the report. If this goes on for 2 hours, the machine is switched off." >&2
+
+command=$$
+{
+  # A closed terminal or a stop of the chat signals the whole process group. The command may carry on; the reports
+  # have to carry on as long as it does.
+  trap '' HUP INT TERM
+  last=$SECONDS
+  while kill -0 "$command"; do
+    sleep "${ATWORK_POLL:-5}"
+    if ((SECONDS - last >= ${ATWORK_EVERY:-300})); then
+      report working
+      last=$SECONDS
+    fi
+  done
+  report idle
+} </dev/null >/dev/null 2>&1 &
+
+exec "$@"
