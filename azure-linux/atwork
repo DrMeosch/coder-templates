@@ -22,7 +22,7 @@ command=$$
   # have to carry on as long as it does.
   trap '' HUP INT TERM
   last=$SECONDS
-  while kill -0 "$command"; do
+  while [ -d "/proc/$command" ]; do
     sleep "${ATWORK_POLL:-5}"
     if ((SECONDS - last >= ${ATWORK_EVERY:-300})); then
       report working

@@ -95,12 +95,16 @@ ok "start with another size: same machine"
 sed -i 's/sku       = "server"/sku       = "minimal"/; s/disk_size_gb         = 128/disk_size_gb         = 256/; s/computer_name         = "linux"/computer_name         = "other"/; s/admin_username = "azadmin"/admin_username = "other"/; s/username   = "azadmin"/username   = "other"/; s/name = "coder-\${/name = "new-${/' main.tf
 [ "$(grep -cE '"minimal"|= 256|"other"|"new-\$' main.tf)" = 6 ] || fail "the changed template is not the one meant"
 echo '# newer' >>first-boot.sh.tftpl
-TF_VAR_location=northeurope TF_VAR_resource_group=elsewhere CODER_WORKSPACE_TRANSITION=start \
+TF_VAR_location=northeurope TF_VAR_resource_group=elsewhere TF_VAR_subnet_id="${TF_VAR_subnet_id/\/net\//\/other-net\/}" CODER_WORKSPACE_TRANSITION=start \
   terraform plan -input=false -no-color -out="$work/newer.plan" >"$work/plan.log" 2>&1 || fail "newer template: $(cat "$work/plan.log")"
 removed=$(terraform show -json "$work/newer.plan" |
   jq -r '[.resource_changes[] | select(.change.actions | index("delete")) | .address] | join(" ")')
 [ -z "$removed" ] || fail "a newer template would delete: $removed"
 ok "a newer template replaces nothing"
+card=$(terraform show -json "$work/newer.plan" |
+  jq -r '.resource_changes[] | select(.address == "azurerm_network_interface.machine") | .change.actions | join(" ")')
+[ "$card" = no-op ] || fail "another subnet would change the network card: $card"
+ok "another subnet leaves the network card alone"
 cp "$repo/azure-linux/main.tf" "$repo/azure-linux/first-boot.sh.tftpl" .
 
 CODER_WORKSPACE_TRANSITION=destroy terraform destroy -input=false -auto-approve -no-color >"$work/apply.log" 2>&1 ||

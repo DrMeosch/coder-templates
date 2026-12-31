@@ -26,6 +26,14 @@ for signal in HUP INT TERM; do
   setsid "$atwork" bash -c "trap '' $signal; sleep 2" & sleep 0.5; kill -s $signal -- -$!; wait $! 2>/dev/null; sleep 0.8
   ok "still reported after $signal to the group" "$(tail -1 "$t/log")" idle
 done
+# A command can end up as another user's process, which the reporter may not signal. atwork runs here as this user with
+# only the right to change the user, and the command takes that way out. Needs sudo without a password.
+: >"$t/log"
+sudo -n --preserve-env=CODER_AGENT_URL,CODER_AGENT_TOKEN,ATWORK_POLL,ATWORK_EVERY \
+  setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --inh-caps=+setuid --ambient-caps=+setuid \
+  "$atwork" setpriv --reuid=65534 sleep 2 &
+sleep 1; ok "another user's command still runs: not idle" "$(tail -1 "$t/log")" working
+wait $!; ok "another user's command ran" $? 0; sleep 0.8; ok "idle after another user's command" "$(tail -1 "$t/log")" idle
 ok "output and arguments" "$("$atwork" printf '%s|' 'a b' c)" 'a b|c|'
 ok "Coder unreachable: warns, runs" "$(CODER_AGENT_URL=http://127.0.0.1:1 "$atwork" echo "done" 2>&1 | grep -c -e '^done$' -e 'did not take')" 2
 "$atwork" 2>/dev/null; ok "no command" $? 2

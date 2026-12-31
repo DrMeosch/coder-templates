@@ -14,8 +14,8 @@ coding agents: Codex, Claude Code and Pi.
 - **Sizes:** small (2 processors, 16 GB), medium (4, 32 GB), large (8, 32 GB). Changeable later; the machine restarts.
 - **Disk:** 128 GB (Standard SSD). A stop releases the machine (deallocate): computing is not billed, the disk and the
   public address are. Programs, Docker images and files are there again at the next start.
-- **Newer template versions** never replace an existing machine: its system image, disk, name, user and first-boot
-  script stay as created. Size and tags follow the template, and `start.sh` runs at every start, so new tools and
+- **Newer template versions** never replace an existing machine: its system image, disk, name, user, subnet and
+  first-boot script stay as created. Size and tags follow the template, and `start.sh` runs at every start, so new tools and
   settings reach old machines too.
 - **Name:** a machine must be called `linux`, so each person has at most one.
 - **Delete** removes the machine, its disk, network card and public address. Work that was not uploaded is gone.

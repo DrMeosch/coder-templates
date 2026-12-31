@@ -148,7 +148,8 @@ resource "azurerm_network_interface" "machine" {
   }
 
   lifecycle {
-    ignore_changes = [name, location, resource_group_name]
+    # Azure cannot move a card to another virtual network
+    ignore_changes = [name, location, resource_group_name, ip_configuration[0].subnet_id]
   }
 }
 

@@ -9,14 +9,18 @@ node_sha256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 agents="@openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358 @earendil-works/pi-coding-agent@1.12.0"
 packages="docker.io docker-buildx docker-compose-v2 git jq build-essential python3-venv ripgrep unzip xz-utils"
 
-# shellcheck disable=SC2086 # lists of words
-if ! dpkg -s $packages >/dev/null 2>&1; then
+# A stop can cut any install short, so each step notes that it is done only after it has finished
+if [ "$(cat /usr/local/share/coder-packages 2>/dev/null)" != "$packages" ]; then
+  # Finishes an interrupted run. If another one holds the lock, apt-get below waits for it
+  sudo dpkg --configure -a || true
   apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=600)
   "${apt[@]}" update
+  # shellcheck disable=SC2086 # a list of words
   "${apt[@]}" install $packages
+  echo "$packages" | sudo tee /usr/local/share/coder-packages >/dev/null
 fi
 
-if [ "$(/usr/local/bin/node --version 2>/dev/null)" != "$node" ]; then
+if [ "$(cat /usr/local/share/coder-node 2>/dev/null)" != "$node" ]; then
   file=$(mktemp)
   curl -fsSL --retry 5 -o "$file" "https://nodejs.org/dist/$node/node-$node-linux-x64.tar.xz"
   echo "$node_sha256  $file" | sha256sum --check --quiet
@@ -24,6 +28,7 @@ if [ "$(/usr/local/bin/node --version 2>/dev/null)" != "$node" ]; then
   sudo rm -rf /usr/local/lib/node_modules/npm /usr/local/include/node
   sudo tar -xJf "$file" -C /usr/local --strip-components=1 --no-same-owner
   rm "$file"
+  echo "$node" | sudo tee /usr/local/share/coder-node >/dev/null
 fi
 
 if [ "$(cat /usr/local/share/coder-agents 2>/dev/null)" != "$agents" ]; then
