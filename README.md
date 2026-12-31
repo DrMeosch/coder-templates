@@ -6,11 +6,11 @@ The templates contain no account, network or address. Everything that belongs to
 
 | Template | Machine |
 |---|---|
-| [azure-linux](azure-linux/README.md) | Ubuntu at Azure with Docker and coding agents, one per person |
+| [azure-linux](azure-linux/README.md) | Ubuntu at Azure with Docker and coding agents, one or several per person |
 
 ## Checks
 
-Every pull request runs them (`.github/workflows/checks.yml`). Locally, with Terraform 1.14 or newer, ShellCheck, Python 3, OpenSSL, curl and jq:
+Every pull request runs them (`.github/workflows/checks.yml`). Locally, with Terraform 1.14 or newer, ShellCheck, Python 3, OpenSSL, curl and jq (`tests/test-atwork.sh` also needs `sudo` without a password):
 
 ```sh
 terraform fmt -check -recursive

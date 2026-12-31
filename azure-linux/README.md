@@ -1,13 +1,13 @@
 ---
 display_name: Azure Linux
-description: One Linux machine per person at Azure that keeps its disk, with Docker and coding agents
+description: A Linux machine at Azure that keeps its disk, with Docker and coding agents
 tags: [azure, vm, linux, agents]
 ---
 
 # azure-linux
 
-One Ubuntu 24.04 machine per person at Azure, with administrator rights (`sudo` without a password), Docker, and three
-coding agents: Codex, Claude Code and Pi.
+Ubuntu 24.04 machines at Azure, one or several per person, with administrator rights (`sudo` without a password),
+Docker, and three coding agents: Codex, Claude Code and Pi.
 
 ## What a machine does
 
@@ -17,7 +17,11 @@ coding agents: Codex, Claude Code and Pi.
 - **Newer template versions** never replace an existing machine: its system image, disk, name, user, subnet and
   first-boot script stay as created. Size and tags follow the template, and `start.sh` runs at every start, so new tools and
   settings reach old machines too.
-- **Name:** a machine must be called `linux`, so each person has at most one.
+- **Name and number:** any name that Coder accepts, and as many machines per person as they create. Each has its own
+  disk, size and idle time. The template sets no limit; the processor quota of your Azure subscription does, and every
+  machine costs its disk even while it is stopped.
+- **Host name:** `<user>-<machine>` in Coder's names at the creation, for example `alex-api`. It stays when one of them
+  changes; a machine from an older version of this template keeps `linux`.
 - **Public IP:** none by default; see [The way to the internet](#the-way-to-the-internet).
 - **Delete** removes the machine, its disk, network card and public IP. Work that was not uploaded is gone.
 
@@ -45,8 +49,9 @@ the last report. The command keeps its own output, signals and exit code.
 **Azure**
 
 - A resource group for the machines. The login needs the role "Virtual Machine Contributor" on it. That is enough for
-  a subnet in the same group; for a subnet elsewhere it also needs the right to join it
-  (`Microsoft.Network/virtualNetworks/subnets/join/action`).
+  a subnet in the same group. For a subnet in another group, the login also needs the right
+  `Microsoft.Network/virtualNetworks/subnets/join/action` on that subnet, for example from a custom role with only this
+  right; no other right there is needed.
 - A subnet for the machines, with a way to the internet (next section). **Put a network security group on it:** its
   rules are what keeps others out and what the machines can reach. The template creates none.
 
@@ -90,15 +95,15 @@ the right to delete addresses until every machine has been updated or deleted.
 
 **Each person** stores two [user secrets](https://coder.com/docs) in Coder (account settings, Secrets), with these
 environment variable names: `LITELLM_API_KEY` (the person's gateway key) and `BQL_TOKEN` (the person's token of the
-search server). They arrive on the person's own machine only, and no file there holds them. Without them the machine
-starts, and the start log says what is missing.
+search server). They arrive on the person's own machines only, the same on each, and no file there holds them. Without them
+the machine starts, and the start log says what is missing.
 
 ## Variables
 
 | Variable | Value |
 |---|---|
 | `resource_group` | resource group of the machines |
-| `location` | its region |
+| `location` | region of the machines; it must be the region of the subnet |
 | `subnet_id` | full id of the subnet |
 | `public_ip` | optional, `true` or `false` (default): see [The way to the internet](#the-way-to-the-internet) |
 | `gateway_url` | `https://llm.example.com`, without a slash at the end |
@@ -122,11 +127,12 @@ forbid that).
 
 ## Optional: a switch-off that Azure enforces
 
-Each start writes the tag `off-at` on the machine: the time of day (UTC, `HHMM`) 23 hours later. Nothing in this
-template acts on it. An Azure Policy of yours can turn it into a daily shutdown schedule
+Each start (and stop) writes the tag `off-at` on the machine: the time of day (UTC, `HHMM`) 23 hours later. Nothing in
+this template acts on it. An Azure Policy of yours can turn it into a daily shutdown schedule
 (`Microsoft.DevTestLab/schedules`, named `shutdown-computevm-<machine name>`), which also works when Coder is down.
-Coder does not learn of such a switch-off; a normal "start" brings the machine back. The schedule is not part of the
-template's state, so deleting a machine may leave it behind.
+Coder does not learn of such a switch-off and still shows the machine as running, so a start does nothing: use
+**Restart** in Coder (`coder restart <machine>`). The schedule is not part of the template's state, so deleting a
+machine may leave it behind.
 
 ## Notes
 
