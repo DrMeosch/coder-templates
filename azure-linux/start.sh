@@ -32,6 +32,8 @@ if [ "$(cat /usr/local/share/coder-node 2>/dev/null)" != "$node" ]; then
 fi
 
 if [ "$(cat /usr/local/share/coder-agents 2>/dev/null)" != "$agents" ]; then
+  # npm cannot replace a package while the folder of a cut-off replacement is still there
+  sudo rm -rf /usr/local/lib/node_modules/{@openai/.codex-*,@anthropic-ai/.claude-code-*,@earendil-works/.pi-coding-agent-*}
   # shellcheck disable=SC2086
   sudo /usr/local/bin/npm install --global --no-fund --no-audit $agents
   echo "$agents" | sudo tee /usr/local/share/coder-agents >/dev/null
