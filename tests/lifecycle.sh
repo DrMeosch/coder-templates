@@ -143,11 +143,11 @@ CODER_WORKSPACE_NAME=default CODER_WORKSPACE_TEMPLATE_ID='' CODER_WORKSPACE_TRAN
 ok "a template push passes"
 # The longest names that Coder allows
 owner=$(printf 'A%.0s' {1..32})
-CODER_WORKSPACE_NAME=$(printf '7%.0s' {1..30})-7 CODER_WORKSPACE_OWNER=$owner CODER_WORKSPACE_TRANSITION=start \
+CODER_WORKSPACE_NAME=$(printf '7%.0s' {1..29})-77 CODER_WORKSPACE_OWNER=$owner CODER_WORKSPACE_TRANSITION=start \
   terraform plan -input=false -no-color -out="$work/long.plan" >"$work/plan.log" 2>&1 || fail "long names: $(cat "$work/plan.log")"
 host=$(terraform show -json "$work/long.plan" |
   jq -r '.resource_changes[] | select(.address == "azurerm_linux_virtual_machine.machine") | .change.after.computer_name')
-[ "$host" = "${owner,,}-$(printf '7%.0s' {1..30})" ] || fail "host name from long names: $host"
+[ "$host" = "${owner,,}-$(printf '7%.0s' {1..29})" ] || fail "host name from long names: $host"
 ok "the longest names give a valid host name"
 
 export TF_VAR_public_ip=true # the machine is deleted with its address
