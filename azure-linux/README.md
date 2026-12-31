@@ -62,6 +62,16 @@ So it needs a way out, from one of these:
   while it is stopped. Only then the login also needs `Microsoft.Network/publicIPAddresses/write` and `/delete` on the
   group.
 
+With `public_ip = false`, a subnet of yours has to offer, outgoing only (nothing inbound is needed):
+
+- the necessary routes, on the subnet itself
+- DNS
+- HTTP and HTTPS to the Ubuntu package servers set up in the image (`apt`: at the first start and for later installs)
+- HTTPS to `nodejs.org` and `registry.npmjs.org` (at the first start, and after a new template version with a newer
+  Node.js or newer agents)
+- the way to Coder's access URL (always: the agent is downloaded from there and stays connected to it)
+- the way to `gateway_url` and `bql_url` (for the agents)
+
 Without a way out, the first start fails and the start log in Coder ends with `SETUP FAILED` and the reason; restart
 the machine once the way is there. If the machine cannot reach Coder either, the agent never connects and Coder shows
 no log; the workspace page says whether the machine has a public IP.
