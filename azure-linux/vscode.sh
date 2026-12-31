@@ -66,7 +66,7 @@ else:
             depth -= 1
         elif depth == 1 and token[0] == key and i + 2 < len(tokens) and tokens[i + 1][0] == ":":
             values.append(tokens[i + 2])
-    if tokens[0][0] != "{" or tokens[-1][0] != "}" or depth != 0 or any(v[0] in ("{", "[") for v in values):
+    if tokens[0][0] != "{" or tokens[-1][0] != "}" or depth != 0 or any(v[0] in ("{", "[", "}", "]", ",", ":") for v in values):
         sys.exit("not a settings object")
     new = text
     for value in reversed(values):

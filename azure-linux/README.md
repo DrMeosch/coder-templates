@@ -31,6 +31,9 @@ The button **VS Code** on a machine's page opens the machine's home folder in a 
 agents in it. The editor is [code-server](https://github.com/coder/code-server); extensions come from
 [open-vsx.org](https://open-vsx.org), not from Microsoft's store.
 
+Coder's own button "VS Code Desktop", which opens an editor installed on your computer, is off; to turn it on again, set
+`vscode = true` in `display_apps` of `coder_agent` in `main.tf` and push the template.
+
 - **Sign-in** is the Coder login; there is no second password.
 - **Only the owner** of a machine gets in. Coder's administrators get in too, unless the server has
   `CODER_DISABLE_OWNER_WORKSPACE_ACCESS=true` (see [What your installation needs](#what-your-installation-needs)).

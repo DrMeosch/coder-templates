@@ -105,6 +105,11 @@ resource "coder_agent" "main" {
   os   = "linux"
   # The machine proves who it is with Azure's signature, so no password lies on it
   auth = "azure-instance-identity"
+  # Coder's "VS Code Desktop" button needs an editor on the person's computer, and beside "VS Code" (below) it is easily
+  # taken for that one. Coder's other buttons stay as they are
+  display_apps {
+    vscode = false
+  }
   # Without these, git and others wait for a key press that no agent sends
   env = {
     GIT_PAGER   = "cat"

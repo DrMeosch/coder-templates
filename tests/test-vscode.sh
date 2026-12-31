@@ -102,6 +102,8 @@ edit "the same key deeper or in a comment is not ours" "{\n  // $key: 1\n  \"[x]
 edit "only a comment" '// nothing yet' "// nothing yet\n{\n  $key: \"off\"\n}\n"
 edit "Windows line ends stay" "{\r\n  $key: \"all\"\r\n}\r\n" "{\r\n  $key: \"off\"\r\n}\r\n"
 edit "a broken file is left alone" '{ "a": \n' '{ "a": \n'
+edit "a key without its value is left alone" "{$key: , \"a\": 1}\n" "{$key: , \"a\": 1}\n"
+edit "also as the last one" "{$key: }\n" "{$key: }\n"
 stop
 printf '\xff\xfe' >"$settings"
 out=$(run)
