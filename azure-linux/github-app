@@ -59,6 +59,9 @@ call() {
   }
   answer=$(<"$body")
   rm -f "$body"
+  # So GitHub answers for an ID that no App has; that is not a missing installation
+  [[ $status != 404 || $(jq -r .message <<<"$answer" 2>/dev/null) != "Integration not found" ]] ||
+    fail "GitHub knows no such App: GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are wrong, or not of the same App."
   [ "$status" != 404 ] || [ -z "${4:-}" ] || return 0
   case $status in
     2??) printf '%s\n' "$answer" ;;
@@ -153,6 +156,8 @@ gh_owners() {
   for arg; do
     if [[ $arg =~ [[:space:]] ]]; then
       : # a text
+    elif [[ $arg != -* && $before =~ ^(--body|-b|--title|-t|--notes|-n|--subject|--description|--homepage)$ ]]; then
+      : # a text too, also when it is only a link
     elif [[ $before =~ ^(--repo|-[A-QS-Za-z]*R)$ ]]; then
       name=$(owner_of "$arg") && repo+=("$name")
     elif [[ $arg =~ ^(--repo=|-[A-QS-Za-z]*R=?)(.+)$ ]]; then

@@ -44,6 +44,11 @@ class H(http.server.BaseHTTPRequestHandler):
             os.remove(t + "/hiccup")
             return self.answer(503, {"message": "unavailable"})
         bearer = self.headers["Authorization"].removeprefix("Bearer ")
+        # As api.github.com answers for an ID that no App has
+        try:
+            if json.loads(unpad(bearer.split(".")[1]))["iss"] == "999999": return self.answer(404, {"message": "Integration not found"})
+        except (IndexError, ValueError):
+            pass
         call = self.command + " " + self.path
         if call == "GET /users/helper%5Bbot%5D" and bearer in logins: return self.answer(200, {"id": 777})
         if not is_app(bearer): return self.answer(401, {"message": "A JSON web token could not be decoded"})
@@ -149,6 +154,13 @@ ok "gh: GH_REPO" "$(GH_REPO=acme/tool gh pr list | account)" acme
 ok "gh: the repository of the folder" "$(cd "$t/work" && gh pr list | account)" acme
 ok "gh: a text that is a link to an account without the App leaves the folder's" \
   "$(cd "$t/work" && gh pr create --title Fix --body https://github.com/cli/x/issues/1 2>/dev/null | account)" acme
+for args in "pr comment 3 --body" "pr create --title Fix --body" "issue create -t Fix -b" "release create v1 --notes" \
+  "release create v1 -n" "pr merge 3 --subject" "repo edit --description" "repo create new --homepage"; do
+  # shellcheck disable=SC2086 # the arguments
+  ok "gh: $args with only a link leaves the folder's" \
+    "$(cd "$t/work" && gh $args https://github.com/alex/x/pull/1 | account)" acme
+done
+ok "gh: -R after a switch that takes no text" "$(gh browse -n -R acme/tool | account)" acme
 ok "gh: -R comes before a link as text" \
   "$(cd "$t/work" && gh pr create --title Fix --body https://github.com/alex/x/issues/1 -R acme/tool | account)" acme
 git -C "$t/work" remote add upstream https://github.com/stranger/tool
@@ -191,6 +203,7 @@ GITHUB_APP_ID='' wrong "no App ID" "GITHUB_APP_ID is missing"
 GITHUB_APP_PRIVATE_KEY='' wrong "no key" "GITHUB_APP_PRIVATE_KEY is missing"
 GITHUB_APP_PRIVATE_KEY=SHA256:abc wrong "not a key" "is not a private key"
 GITHUB_APP_ID=999 wrong "another App's ID" "GitHub refuses the key: A JSON web token could not be decoded"
+GITHUB_APP_ID=999999 wrong "an ID no App has" "GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are wrong"
 GITHUB_APP_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null) wrong "another App's key" "GitHub refuses the key"
 : >"$t/installed"
 wrong "not installed" "the App is not installed"
