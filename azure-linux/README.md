@@ -1,13 +1,13 @@
 ---
 display_name: Azure Linux
-description: A Linux machine at Azure that keeps its disk, with Docker and coding agents
+description: A Linux machine at Azure that keeps its disk, with Docker, coding agents and VS Code in the browser
 tags: [azure, vm, linux, agents]
 ---
 
 # azure-linux
 
 Ubuntu 24.04 machines at Azure, one or several per person, with administrator rights (`sudo` without a password),
-Docker, and three coding agents: Codex, Claude Code and Pi.
+Docker, three coding agents (Codex, Claude Code and Pi) and VS Code in the browser.
 
 ## What a machine does
 
@@ -15,8 +15,8 @@ Docker, and three coding agents: Codex, Claude Code and Pi.
 - **Disk:** 128 GB (Standard SSD). A stop releases the machine (deallocate): computing is not billed, the disk (and a
   public IP, if the machine has one) is. Programs, Docker images and files are there again at the next start.
 - **Newer template versions** never replace an existing machine: its system image, disk, name, user, subnet and
-  first-boot script stay as created. Size and tags follow the template, and `start.sh` runs at every start, so new tools and
-  settings reach old machines too.
+  first-boot script stay as created. Size and tags follow the template, and `start.sh` and `vscode.sh` run at every start,
+  so new tools and settings reach old machines too, once they are updated to the new version (**Update** in Coder).
 - **Name and number:** any name that Coder accepts, and as many machines per person as they create. Each has its own
   disk, size and idle time. The template sets no limit; the processor quota of your Azure subscription does, and every
   machine costs its disk even while it is stopped.
@@ -24,6 +24,35 @@ Docker, and three coding agents: Codex, Claude Code and Pi.
   changes; a machine from an older version of this template keeps `linux`.
 - **Public IP:** none by default; see [The way to the internet](#the-way-to-the-internet).
 - **Delete** removes the machine, its disk, network card and public IP. Work that was not uploaded is gone.
+
+## VS Code in the browser
+
+The button **VS Code** on a machine's page opens the machine's home folder in a new tab, with its terminal and the
+agents in it. The editor is [code-server](https://github.com/coder/code-server); extensions come from
+[open-vsx.org](https://open-vsx.org), not from Microsoft's store.
+
+Coder's own button "VS Code Desktop", which opens an editor installed on your computer, is off; to turn it on again, set
+`vscode = true` in `display_apps` of `coder_agent` in `main.tf` and push the template.
+
+- **Sign-in** is the Coder login; there is no second password.
+- **Only the owner** of a machine gets in; other people and Coder's administrators do not. An administrator can still
+  open the machine's terminal, unless the server forbids that (see
+  [What your installation needs](#what-your-installation-needs)).
+- **Previews:** a web page that runs on the machine opens from the tab "Ports", under VS Code's own address, for the
+  same person.
+- **Trust what runs on your machine:** VS Code and its previews are served under Coder's own address, not an address
+  of their own. So a web page from the machine, for example a preview, runs with your Coder login: it can act in Coder
+  as you, up to creating an API token for your whole account. A bad package or a misled agent that serves such a page
+  could take over your login, and with an administrator's login the server. The template adds no protection against
+  this.
+- **Telemetry is off** in the editor and its built-in extensions, and other extensions are told so
+  (`telemetry.telemetryLevel`, set back to `off` at every start). That is not "no connection at all": the editor asks
+  open-vsx.org when you look for extensions, and an extension that you install can ignore the setting.
+- **An open tab counts as use:** the machine is not stopped while one is open, also a forgotten one. It is stopped
+  2 hours after the last tab is closed. The machine's own page in Coder counts like that too, while it is open.
+- **No update check.** The version is fixed in `vscode.sh`; a new one comes with a new version of the template.
+- If a version cannot be loaded, the machine starts anyway and the start log says so; a version that is there goes on.
+  The editor's own log is `~/.cache/coder-vscode.log`.
 
 ## Long jobs: `atwork`
 
@@ -45,6 +74,11 @@ the last report. The command keeps its own output, signals and exit code.
 - The Coder server can get the providers `coder/coder` and `hashicorp/azurerm` from registry.terraform.io or from a
   mirror of yours.
 - The machines can reach Coder's access URL, through your network or over the internet.
+- If nobody but the owner may reach a machine: `CODER_DISABLE_OWNER_WORKSPACE_ACCESS=true` on the Coder server.
+  Without it, Coder's administrators can open every machine's terminal.
+- For VS Code, path apps: `CODER_DISABLE_PATH_APPS` must not be `true` (Coder's default is `false`). With it, the
+  machines work and the button does not. No wildcard access URL is needed. Allowing path apps has the risk described
+  under [VS Code in the browser](#vs-code-in-the-browser), for every such app on the server.
 
 **Azure**
 
@@ -57,8 +91,8 @@ the last report. The command keeps its own output, signals and exit code.
 
 ### The way to the internet
 
-A machine installs Docker, Node.js and the agents at its first start, from Ubuntu's package servers, nodejs.org and npm.
-So it needs a way out, from one of these:
+A machine installs Docker, Node.js, the agents and VS Code at its first start, from Ubuntu's package servers, nodejs.org,
+npm and GitHub. So it needs a way out, from one of these:
 
 - **Your network** (default, `public_ip = false`): for example a NAT gateway on the subnet, or a route through your
   firewall. A new subnet of Azure may have none
@@ -74,12 +108,15 @@ With `public_ip = false`, a subnet of yours has to offer, outgoing only (nothing
 - HTTP and HTTPS to the Ubuntu package servers set up in the image (`apt`: at the first start and for later installs)
 - HTTPS to `nodejs.org` and `registry.npmjs.org` (at the first start, and after a new template version with a newer
   Node.js or newer agents)
+- HTTPS to `github.com` and `release-assets.githubusercontent.com` (VS Code: at the first start, and after a new
+  template version with a newer one)
+- HTTPS to `open-vsx.org` (VS Code extensions)
 - the way to Coder's access URL (always: the agent is downloaded from there and stays connected to it)
 - the way to `gateway_url` and `bql_url` (for the agents)
 
-Without a way out, the first start fails and the start log in Coder ends with `SETUP FAILED` and the reason; restart
-the machine once the way is there. If the machine cannot reach Coder either, the agent never connects and Coder shows
-no log; the workspace page says whether the machine has a public IP.
+Without a way to Ubuntu, nodejs.org and npm, the first start fails and the start log in Coder ends with `SETUP FAILED`
+and the reason; restart the machine once the way is there. If the machine cannot reach Coder either, the agent never
+connects and Coder shows no log; the workspace page says whether the machine has a public IP.
 
 A change of `public_ip` reaches an existing machine when it is updated to the newly pushed version: it gets an address,
 or gives its address back, and stays the same machine. To switch it off again, push with `public_ip=false`, and leave
@@ -138,7 +175,7 @@ machine may leave it behind.
 
 - `unused.pub`: Azure insists on an SSH key for a new machine. The private half of this one was thrown away, and the
   first boot removes the key from the machine. You can put a key of your own there instead.
-- Node.js and the agents are installed in fixed versions, listed at the top of `start.sh`. The first start of a new
-  machine takes several minutes; commands from Coder's chat tools wait for it.
+- Node.js and the agents are installed in fixed versions, listed at the top of `start.sh`, VS Code in the one in
+  `vscode.sh`. The first start of a new machine takes several minutes; commands from Coder's chat tools wait for it.
 - The agents run without asking before they act. That is the purpose of an own machine; give it no more network access
   than you would give them.

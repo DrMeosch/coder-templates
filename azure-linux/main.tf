@@ -105,6 +105,11 @@ resource "coder_agent" "main" {
   os   = "linux"
   # The machine proves who it is with Azure's signature, so no password lies on it
   auth = "azure-instance-identity"
+  # Coder's "VS Code Desktop" button needs an editor on the person's computer, and beside "VS Code" (below) it is easily
+  # taken for that one. Coder's other buttons stay as they are
+  display_apps {
+    vscode = false
+  }
   # Without these, git and others wait for a key press that no agent sends
   env = {
     GIT_PAGER   = "cat"
@@ -114,6 +119,10 @@ resource "coder_agent" "main" {
   }
   startup_script = join("\n", [
     "echo ${filebase64("${path.module}/atwork")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/atwork",
+    "echo ${filebase64("${path.module}/vscode.sh")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/coder-vscode",
+    # Beside start.sh, so that an install there that fails or hangs does not keep VS Code from starting. The wait at
+    # the end holds the start log open until both are done, also when start.sh fails
+    "bash /usr/local/bin/coder-vscode & trap wait EXIT",
     file("${path.module}/start.sh"),
   ])
 }
@@ -129,6 +138,25 @@ resource "coder_app" "work" {
   slug         = "work"
   display_name = "Agent at work"
   command      = "ps -fu coder"
+}
+
+# VS Code in the browser (vscode.sh). It is served under Coder's own address, so the server has to allow path apps,
+# and a page from the machine can act in Coder as whoever opens it (README.md)
+resource "coder_app" "code" {
+  agent_id     = coder_agent.main.id
+  slug         = "code"
+  display_name = "VS Code"
+  icon         = "/icon/code.svg"
+  url          = "http://localhost:13337/?folder=/home/coder"
+  subdomain    = false
+  share        = "owner"
+  open_in      = "tab"
+
+  healthcheck {
+    url       = "http://localhost:13337/healthz"
+    interval  = 5
+    threshold = 6
+  }
 }
 
 resource "terraform_data" "region" {
