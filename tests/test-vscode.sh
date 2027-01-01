@@ -25,6 +25,7 @@ S
 chmod +x "$t/release/code-server-new/bin/code-server"
 tar -C "$t/release" -czf "$t/release.tar.gz" code-server-new
 sum=$(sha256sum "$t/release.tar.gz" | cut -d' ' -f1)
+: >"$t/started"
 
 # The download is a copy, or fails while $t/offline exists; sudo runs as this user; the editor answers at once
 cat >"$t/bin/curl" <<S
@@ -41,7 +42,7 @@ export PATH=$t/bin:$PATH
 # copy <version> <checksum>: the script as a template with that version would have it
 copy() { sed "s|^version=.*|version=$1|; s|^sha256=.*|sha256=$2|; s|^lib=.*|lib=$lib|" "$script" >"$t/vscode.sh"; }
 run() { VSCODE_PROXY_URI=https://x.example.com PORT=1 bash "$t/vscode.sh" 2>&1; }
-starts() { cat "$t/started" 2>/dev/null | wc -l; }
+starts() { wc -l <"$t/started"; }
 stop() {
   pkill -f "$lib/code-server"
   while ! flock -n "$HOME/.cache/coder-vscode.lock" true; do sleep 0.1; done
