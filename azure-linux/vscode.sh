@@ -94,8 +94,8 @@ for old in "$lib"/code-server-*; do
   [ "$old" -ef "$lib/code-server" ] || sudo rm -rf "$old"
 done
 
-# Coder's VSCODE_PROXY_URI points to addresses of single ports, which only the owner's own VS Code address may
-# replace: without it, VS Code previews ports under its own address (/proxy/<port>/). PORT would move the editor.
+# Coder's VSCODE_PROXY_URI, set when the server has a wildcard address, points to addresses of single ports: without
+# it, VS Code previews ports under its own address (/proxy/<port>/). PORT would move the editor.
 # The agent's protection against running out of memory is not for the editor and what runs in its terminals (choom).
 env -u VSCODE_PROXY_URI -u PORT setsid flock -n -o "$lock" choom -n 0 -- "$lib/code-server/bin/code-server" \
   --bind-addr "127.0.0.1:$port" --auth none --disable-telemetry --disable-update-check >"$log" 2>&1 </dev/null &

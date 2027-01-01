@@ -149,14 +149,10 @@ host=$(terraform show -json "$work/long.plan" |
   jq -r '.resource_changes[] | select(.address == "azurerm_linux_virtual_machine.machine") | .change.after.computer_name')
 [ "$host" = "${owner,,}-$(printf '7%.0s' {1..29})" ] || fail "host name from long names: $host"
 ok "the longest names give a valid host name"
-# Those names are too long for VS Code's address: the machine's page has to say so. The server's proxy relies on the rest
-note=$(terraform show -json "$work/long.plan" |
-  jq -r '.resource_changes[] | select(.address == "coder_metadata.machine") | [.change.after.item[].key] | join(" ")')
-[ "$note" = "Public IP VS Code" ] || fail "page of a machine with long names: $note"
 app=$(terraform show -json "$work/long.plan" |
   jq -r '.resource_changes[] | select(.address == "coder_app.code") | .change.after | "\(.slug) \(.share) \(.subdomain)"')
-[ "$app" = "code owner true" ] || fail "VS Code app: $app"
-ok "VS Code: own address, owner only, a note for too long names"
+[ "$app" = "code owner false" ] || fail "VS Code app: $app"
+ok "VS Code: under Coder's address, owner only"
 
 export TF_VAR_public_ip=true # the machine is deleted with its address
 build start Standard_E2as_v5

@@ -140,15 +140,15 @@ resource "coder_app" "work" {
   command      = "ps -fu coder"
 }
 
-# VS Code in the browser (vscode.sh). Needs a wildcard address of the Coder server (README.md). The slug is part of
-# the page's address, which the server's proxy may name: do not change it alone
+# VS Code in the browser (vscode.sh). It is served under Coder's own address, so the server has to allow path apps,
+# and a page from the machine can act in Coder as whoever opens it (README.md)
 resource "coder_app" "code" {
   agent_id     = coder_agent.main.id
   slug         = "code"
   display_name = "VS Code"
   icon         = "/icon/code.svg"
   url          = "http://localhost:13337/?folder=/home/coder"
-  subdomain    = true # an own origin in the browser, apart from Coder's
+  subdomain    = false
   share        = "owner"
   open_in      = "tab"
 
@@ -254,15 +254,6 @@ resource "coder_metadata" "machine" {
   item {
     key   = "Public IP"
     value = var.public_ip ? "yes" : "none, the network has to provide the internet"
-  }
-
-  # The address of VS Code starts with code--<machine>--<user>, and DNS allows 63 characters there
-  dynamic "item" {
-    for_each = length(data.coder_workspace.me.name) + length(data.coder_workspace_owner.me.name) > 55 ? [1] : []
-    content {
-      key   = "VS Code"
-      value = "cannot open: user and machine name together have more than 55 characters. Use a machine with a shorter name"
-    }
   }
 }
 
