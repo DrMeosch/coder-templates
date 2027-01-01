@@ -1,0 +1,268 @@
+#!/bin/bash
+# GitHub for git and gh, as a GitHub App. A login of an App lasts one hour, so every call gets a new one, signed for
+# with the App's key; nothing is kept. GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are the person's secrets in Coder;
+# without both, git and gh work as if this were not here.
+#   github-app setup    at every start of the machine, by start.sh
+#   github-app token    prints a login, for other programs
+#   github-app get      git asks for a login (gitcredentials(7))
+#   gh ...              a link to this file: the real gh, with a login
+set -uo pipefail
+
+gh_version=2.108.0
+gh_sha256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+api=https://api.github.com
+bin=/usr/local/bin
+lib=/usr/local/lib
+settings=/etc/github-app.gitconfig # read by git through /etc/gitconfig, so the person's ~/.gitconfig comes after it
+
+fail() {
+  echo "GitHub App: $1" >&2
+  exit 1
+}
+
+configured() { [ -n "${GITHUB_APP_ID:-}${GITHUB_APP_PRIVATE_KEY:-}" ]; }
+
+base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# The key as OpenSSL wants it, also when its line breaks were lost or became \n on the way
+key() {
+  local text=${GITHUB_APP_PRIVATE_KEY//\\n/ }
+  [[ $text =~ -----BEGIN\ ([A-Z ]*PRIVATE\ KEY)-----(.*)-----END ]] || return 1
+  printf -- '-----BEGIN %s-----\n%s\n-----END %s-----\n' "${BASH_REMATCH[1]}" \
+    "$(fold -w 64 <<<"${BASH_REMATCH[2]//[^A-Za-z0-9+\/=]/}")" "${BASH_REMATCH[1]}"
+}
+
+# What proves to GitHub that this is the App: valid for some minutes, dated back a little for a clock that is ahead
+signed() {
+  local id now head signature
+  [ -n "${GITHUB_APP_ID:-}" ] || fail "the secret GITHUB_APP_ID is missing in Coder (account settings, Secrets)."
+  [ -n "${GITHUB_APP_PRIVATE_KEY:-}" ] ||
+    fail "the secret GITHUB_APP_PRIVATE_KEY is missing in Coder (account settings, Secrets)."
+  id=${GITHUB_APP_ID//[[:space:]]/}
+  now=$(date +%s)
+  head=$(printf '{"alg":"RS256","typ":"JWT"}' | base64url).$(jq -cnj --arg id "$id" --argjson now "$now" \
+    '{iss: $id, iat: ($now - 60), exp: ($now + 480)}' | base64url)
+  signature=$(printf %s "$head" | openssl dgst -sha256 -sign <(key) -binary 2>/dev/null | base64url) ||
+    fail "the secret GITHUB_APP_PRIVATE_KEY is not a private key. It is the whole content of the .pem file from GitHub."
+  echo "$head.$signature"
+}
+
+# call <proof or login> <method> <path> [may-be-missing: a 404 is then no answer and no failure]
+call() {
+  local body answer status
+  # To a file, which curl empties before it tries again; on a pipe the answers would follow each other
+  body=$(mktemp) || fail "no temporary file."
+  status=$(printf 'Authorization: Bearer %s\n' "$1" | curl -sS --connect-timeout 10 --max-time 30 --retry 2 \
+    -X "$2" -H @- -H 'Accept: application/vnd.github+json' -o "$body" -w '%{http_code}' "$api$3") || {
+    rm -f "$body"
+    fail "$api cannot be reached."
+  }
+  answer=$(<"$body")
+  rm -f "$body"
+  # So GitHub answers for an ID that no App has; that is not a missing installation
+  [[ $status != 404 || $(jq -r .message <<<"$answer" 2>/dev/null) != "Integration not found" ]] ||
+    fail "GitHub knows no such App: GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are wrong, or not of the same App."
+  [ "$status" != 404 ] || [ -z "${4:-}" ] || return 0
+  case $status in
+    2??) printf '%s\n' "$answer" ;;
+    401) fail "GitHub refuses the key: $(jq -r .message <<<"$answer" 2>/dev/null). GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY must be of the same App, and the key must still be listed there." ;;
+    *) fail "GitHub answers $status to $3: $(jq -r .message <<<"$answer" 2>/dev/null)" ;;
+  esac
+}
+
+# login <proof> <installation>
+login() {
+  local answer
+  answer=$(call "$1" POST "/app/installations/$2/access_tokens") || exit 1
+  jq -er .token <<<"$answer" || fail "GitHub gave no login."
+}
+
+app_owner() { call "$1" GET /app | jq -er .owner.login; }
+
+# installation <proof> <account>: the number of the active installation there, or nothing
+installation() {
+  local place
+  place=$(call "$1" GET "/users/$2/installation" may-be-missing) || exit 1
+  jq -r 'select(.suspended_at == null).id' <<<"$place"
+}
+
+# first_installation <proof>: the number of the first active installation anywhere, or nothing
+first_installation() {
+  local places
+  places=$(call "$1" GET '/app/installations?per_page=100') || exit 1
+  jq -r 'map(select(.suspended_at == null))[0].id // empty' <<<"$places"
+}
+
+not_installed() { echo "the App is not installed ${1:+on the account }${1:-yet}. On its page at GitHub: Install App."; }
+
+# token <account>: a login for its repositories. Without an account, for those of the account that owns the App
+token() {
+  local proof place owner=$1
+  proof=$(signed) || exit 1
+  [ -n "$owner" ] || owner=$(app_owner "$proof") || exit 1
+  place=$(installation "$proof" "$owner") || exit 1
+  [ -n "$place" ] || fail "$(not_installed "$owner")"
+  login "$proof" "$place"
+}
+
+# gh_token [account...]: a login for the first of these with the App. Else, as public repositories are readable with
+# any login, one for the account of GH_REPO, of this folder, of the App owner or of the first active installation
+gh_token() {
+  local proof place='' account owner names="$*"
+  names=${names// / or }
+  proof=$(signed) || exit 1
+  for account; do
+    place=$(installation "$proof" "$account") || exit 1
+    [ -z "$place" ] || break
+  done
+  if [ -z "$place" ]; then
+    owner=$(app_owner "$proof") || exit 1
+    for account in "$(owner_of "${GH_REPO:-}")" "$(here)" "$owner"; do
+      [ -n "$account" ] || continue
+      place=$(installation "$proof" "$account") || exit 1
+      [ -z "$place" ] || break
+    done
+    [ -n "$place" ] || place=$(first_installation "$proof") || exit 1
+    [ -n "$place" ] || fail "$(not_installed "$names")"
+    [ $# = 0 ] || echo "GitHub App: $(not_installed "$names")" >&2
+  fi
+  login "$proof" "$place"
+}
+
+# The account in the address of a repository at github.com: a URL, [github.com/]OWNER/REPO or the path git asks for
+owner_of() {
+  [[ $1 =~ ^((https?|ssh)://([^/@]*@)?(www\.|ssh\.)?github\.com(:[0-9]+)?/|([^/@]*@)?github\.com[:/])?([A-Za-z0-9_-]+)/[^/]+(/.*)?$ ]] &&
+    echo "${BASH_REMATCH[7]}"
+}
+
+# The account of the repository in this folder, with the remote that gh would take first
+here() {
+  local name='' value=''
+  read -r name value < <(git config --get-regexp '^remote\..*\.gh-resolved$' 2>/dev/null)
+  [ -z "$value" ] || [ "$value" = base ] || { owner_of "$value" && return; }
+  name=${name#remote.}
+  # shellcheck disable=SC2046 # the names of remotes have no spaces
+  for name in ${name%.gh-resolved} upstream github origin $(git remote 2>/dev/null); do
+    owner_of "$(git remote get-url "$name" 2>/dev/null)" && return
+  done
+}
+
+# The accounts that a call of gh may be about, the likeliest first: those of -R, else those its arguments name, else
+# that of GH_REPO or of this folder
+gh_owners() {
+  local arg before='' name found=''
+  local -a repo=() named=()
+  local api_path='^(https://api\.github\.com)?/?(repos|orgs)/([^/?]+)'
+  for arg; do
+    if [[ $arg =~ [[:space:]] ]]; then
+      : # a text
+    elif [[ $arg != -* && $before =~ ^(--body|-b|--title|-t|--notes|-n|--subject|--description|--homepage)$ ]]; then
+      : # a text too, also when it is only a link
+    elif [[ $before =~ ^(--repo|-[A-QS-Za-z]*R)$ ]]; then
+      name=$(owner_of "$arg") && repo+=("$name")
+    elif [[ $arg =~ ^(--repo=|-[A-QS-Za-z]*R=?)(.+)$ ]]; then
+      name=$(owner_of "${BASH_REMATCH[2]}") && repo+=("$name")
+    elif [[ $before =~ ^(--org|--owner|-o)$ ]]; then
+      named+=("$arg")
+    elif [[ $arg =~ ^(--org=|--owner=|-o=?)(.+)$ ]]; then
+      named+=("${BASH_REMATCH[2]}")
+    elif [[ $1 = api && $arg =~ $api_path ]]; then
+      named+=("${BASH_REMATCH[3]}")
+    elif [[ $arg = *github.com[:/]* ]]; then
+      named+=("$(owner_of "$arg")")
+    elif [ "$1" = repo ]; then
+      named+=("$(owner_of "$arg")")
+    fi
+    before=$arg
+  done
+  [ "${1:-} ${2:-}" != "repo list" ] || named+=("${@:3}")
+  [ ${#repo[@]} = 0 ] || named=("${repo[@]}")
+  # The names go into addresses at GitHub
+  for name in "${named[@]}"; do
+    [[ ! $name =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] || { echo "$name" && found=1; }
+  done
+  [ -n "$found" ] || owner_of "${GH_REPO:-}" || here
+}
+
+# Unpacked aside and then renamed, so that a folder with the version's name is always whole
+download() {
+  local file status=1
+  file=$(mktemp) &&
+    curl -fsSL --retry 3 --connect-timeout 20 --speed-limit 10000 --speed-time 60 -o "$file" \
+      "https://github.com/cli/cli/releases/download/v$gh_version/gh_${gh_version}_linux_amd64.tar.gz" &&
+    echo "$gh_sha256  $file" | sha256sum --check --quiet &&
+    sudo rm -rf "$lib/gh.new" &&
+    sudo mkdir -p "$lib/gh.new" &&
+    sudo tar -xzf "$file" -C "$lib/gh.new" --strip-components=1 --no-same-owner &&
+    sudo mv -T "$lib/gh.new" "$lib/gh-$gh_version" &&
+    status=0
+  rm -f "$file"
+  return "$status"
+}
+
+setup() {
+  local proof place login slug id old
+  if ! configured; then
+    # The link stays: without the secrets it only passes on to the real gh
+    sudo rm -f "$settings"
+    return
+  fi
+
+  # First, so that a git command on a machine whose setup fails says why
+  git config --system --get-all include.path 2>/dev/null | grep -qxF "$settings" ||
+    sudo git config --system --add include.path "$settings"
+  sudo git config --file "$settings" credential.https://github.com.helper "$bin/github-app"
+  # git then says which repository it asks for, and so whose installation gives the login
+  sudo git config --file "$settings" credential.https://github.com.useHttpPath true
+
+  if [ -d "$lib/gh-$gh_version" ] || download; then
+    sudo ln -sfn "gh-$gh_version" "$lib/gh"
+    sudo ln -sfn github-app "$bin/gh"
+    for old in "$lib"/gh-*; do
+      [ "$old" -ef "$lib/gh" ] || sudo rm -rf "$old"
+    done
+  else
+    echo "GitHub App: gh $gh_version could not be installed, see above (it comes from github.com). git works without it;" \
+      "the next start of the machine tries again." >&2
+  fi
+
+  # The name on commits. GitHub links it to the App by the number of its account
+  proof=$(signed) && place=$(first_installation "$proof") || exit 1
+  [ -n "$place" ] || fail "$(not_installed)"
+  # Any installation's login will do to look up the number of the App's account
+  login=$(login "$proof" "$place") && slug=$(call "$proof" GET /app | jq -er .slug) &&
+    id=$(call "$login" GET "/users/$slug%5Bbot%5D" | jq -er .id) || exit 1
+  sudo git config --file "$settings" user.name "${slug}[bot]"
+  sudo git config --file "$settings" user.email "$id+${slug}[bot]@users.noreply.github.com"
+  echo "GitHub: git and gh work as ${slug}[bot]."
+}
+
+if [ "${0##*/}" = gh ]; then
+  if configured && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    mapfile -t owners < <(gh_owners "$@")
+    GH_TOKEN=$(gh_token "${owners[@]}") || exit 1
+    export GH_TOKEN
+  fi
+  export GH_TELEMETRY="${GH_TELEMETRY:-false}"
+  exec "$lib/gh/bin/gh" "$@"
+fi
+
+case ${1:-} in
+  setup) setup ;;
+  token) token "$(here)" ;;
+  get)
+    configured || exit 0
+    path=
+    while IFS='=' read -r name value && [ -n "$name" ]; do
+      [ "$name" != path ] || path=$value
+    done
+    # Without "quit", git would go on and ask for a password, which hides the reason
+    login=$(token "$(owner_of "$path")") || { echo quit=1; exit 0; }
+    printf 'username=x-access-token\npassword=%s\n' "$login"
+    ;;
+  store | erase) ;; # git reports whether a login worked; nothing is kept here
+  *)
+    echo "usage: github-app setup|token" >&2
+    exit 2
+    ;;
+esac
