@@ -136,11 +136,14 @@ git init -q "$t/work"
 git -C "$t/work" remote add origin git@github.com:acme/tool.git
 for args in "pr list -R acme/tool" "pr list -Rgithub.com/acme/tool" "pr list --repo=https://github.com/acme/tool" \
   "repo clone acme/tool" "pr view https://github.com/acme/tool/pull/1" "api repos/acme/tool/pulls" "api /orgs/acme" \
-  "repo list acme" "secret list -o acme"; do
+  "repo list acme" "secret list -o acme" "repo list --limit 5 acme" \
+  "pr merge -s -d https://github.com/acme/tool/pull/1" "pr close -d https://github.com/acme/tool/pull/1" \
+  "pr view -c https://github.com/acme/tool/pull/1" "pr create -d --repo=acme/tool" "pr create -d -R acme/tool" \
+  "pr view -wR acme/tool" "repo create --private -c acme/new"; do
   # shellcheck disable=SC2086 # the arguments
   ok "gh $args" "$(gh $args | account)" acme
 done
-ok "gh: a URL in a text names no repository" "$(gh pr create --body https://github.com/acme/tool | account)" alex
+ok "gh: a URL in a text names no repository" "$(gh pr create --body 'see https://github.com/acme/tool' | account)" alex
 ok "gh: GH_REPO" "$(GH_REPO=acme/tool gh pr list | account)" acme
 ok "gh: the repository of the folder" "$(cd "$t/work" && gh pr list | account)" acme
 git -C "$t/work" remote add upstream https://github.com/stranger/tool
@@ -151,8 +154,18 @@ ok "gh outside a repository: the App's own account" "$(gh api user | account)" a
 out=$(ask github.com nobody/x)
 ok "git: a missing installation names the account" \
   "$(said 'not installed on the account nobody') $(said 'Username\|terminal prompts')" "1 0"
-out=$(gh pr list -R nobody/x 2>&1)
-ok "gh: a missing installation names the account" "$? $(said 'not installed on the account nobody')" "1 1"
+out=$(gh issue list -R cli/cli 2>"$t/err")
+ok "gh: a public repository of an account without the App" "$? ${out%-*-alex}" "0 gh issue list -R cli/cli login=login"
+out=$(cat "$t/err")
+ok "gh: and says why a private one would fail" "$(said 'not installed on the account cli') $(wc -l <"$t/err")" "1 1"
+echo acme >"$t/installed"
+out=$(github-app setup 2>&1 && gh api user 2>&1)
+ok "only on an organization: set up, and gh outside a repository works" "$? $(account <<<"$out" | tail -n 1) $(wc -l <<<"$out")" \
+  "0 acme 2"
+: >"$t/installed"
+out=$(gh issue list -R cli/cli 2>&1)
+ok "no installation at all: gh stops and names the account" "$? $(said 'not installed on the account cli')" "1 1"
+echo stranger alex acme >"$t/installed"
 : >"$t/hiccup"
 ok "a passing error of GitHub leaves one clean login" \
   "$(password | grep -c '^login-[0-9]*-alex$') $(password | wc -l)" "1 1"

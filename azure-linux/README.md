@@ -89,10 +89,12 @@ the two secrets below, the machine is as it was, without `gh`.
 
 - **Long jobs:** a login of an App lasts one hour. Every call of `git` and `gh` gets a new one, so hours of work and a
   stop of the machine make no difference. Only a single command that runs longer than an hour (`gh ... --watch`) loses it.
-- **Several accounts:** each call uses the installation on the account that owns the repository: the one `git` asks
-  for, or for `gh` the one named in the command (for example with `-R`) or in `GH_REPO`, else the one of the current
-  folder. Outside a repository, `gh` uses the installation on the account that owns the App; for another one, name a
-  repository of it (`GH_REPO=owner/repo gh ...`). If the App is not installed on an account, the message names it.
+- **Several accounts:** each call uses the installation on the account that owns the repository. `git` takes the
+  account from the address; if the App is not installed there, it stops with a message that names the account. `gh`
+  takes the account named with `-R`, else one named in the command, else in `GH_REPO`, else that of the current folder,
+  else the one that owns the App. If the App is not installed on the account named, `gh` says so and goes on with the
+  login of another installation (the App owner's, else the first active one): public repositories stay readable, and
+  for a private one GitHub's error follows.
 - **Several people:** each person brings the two secrets: of an App of their own, or of a shared one. GitHub allows
   several private keys for an App, so each person can have one that can be deleted alone.
 - **Addresses:** it works for `https://github.com/...`. Addresses like `git@github.com:...` use the SSH key from your

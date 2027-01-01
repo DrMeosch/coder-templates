@@ -47,7 +47,7 @@ signed() {
   echo "$head.$signature"
 }
 
-# call <proof or login> <method> <path> [what a 404 means]
+# call <proof or login> <method> <path> [may-be-missing: a 404 is then no answer and no failure]
 call() {
   local body answer status
   # To a file, which curl empties before it tries again; on a pipe the answers would follow each other
@@ -59,7 +59,7 @@ call() {
   }
   answer=$(<"$body")
   rm -f "$body"
-  [ "$status" != 404 ] || [ -z "${4:-}" ] || fail "$4"
+  [ "$status" != 404 ] || [ -z "${4:-}" ] || return 0
   case $status in
     2??) printf '%s\n' "$answer" ;;
     401) fail "GitHub refuses the key: $(jq -r .message <<<"$answer" 2>/dev/null). GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY must be of the same App, and the key must still be listed there." ;;
@@ -74,14 +74,50 @@ login() {
   jq -er .token <<<"$answer" || fail "GitHub gave no login."
 }
 
+app_owner() { call "$1" GET /app | jq -er .owner.login; }
+
+# installation <proof> <account>: the number of the active installation there, or nothing
+installation() {
+  local place
+  place=$(call "$1" GET "/users/$2/installation" may-be-missing) || exit 1
+  jq -r 'select(.suspended_at == null).id' <<<"$place"
+}
+
+# first_installation <proof>: the number of the first active installation anywhere, or nothing
+first_installation() {
+  local places
+  places=$(call "$1" GET '/app/installations?per_page=100') || exit 1
+  jq -r 'map(select(.suspended_at == null))[0].id // empty' <<<"$places"
+}
+
+not_installed() { echo "the App is not installed ${1:+on the account }${1:-yet}. On its page at GitHub: Install App."; }
+
 # token <account>: a login for its repositories. Without an account, for those of the account that owns the App
 token() {
   local proof place owner=$1
   proof=$(signed) || exit 1
-  [ -n "$owner" ] || owner=$(call "$proof" GET /app | jq -er .owner.login) || exit 1
-  place=$(call "$proof" GET "/users/$owner/installation" \
-    "the App is not installed on the account $owner. On its page at GitHub: Install App.") || exit 1
-  login "$proof" "$(jq -r .id <<<"$place")"
+  [ -n "$owner" ] || owner=$(app_owner "$proof") || exit 1
+  place=$(installation "$proof" "$owner") || exit 1
+  [ -n "$place" ] || fail "$(not_installed "$owner")"
+  login "$proof" "$place"
+}
+
+# gh_token [account...]: a login for the first of these with the App. Else, as public repositories are readable with
+# any login, one of the App owner's installation or of the first active one
+gh_token() {
+  local proof place='' account owner
+  proof=$(signed) || exit 1
+  for account; do
+    place=$(installation "$proof" "$account") || exit 1
+    [ -z "$place" ] || break
+  done
+  if [ -z "$place" ]; then
+    owner=$(app_owner "$proof") && place=$(installation "$proof" "$owner") || exit 1
+    [ -n "$place" ] || place=$(first_installation "$proof") || exit 1
+    [ -n "$place" ] || fail "$(not_installed "${1:-}")"
+    [ $# = 0 ] || echo "GitHub App: $(not_installed "$1")" >&2
+  fi
+  login "$proof" "$place"
 }
 
 # The account in the address of a repository at github.com: a URL, [github.com/]OWNER/REPO or the path git asks for
@@ -102,39 +138,39 @@ here() {
   done
 }
 
-# The account whose repository a call of gh is about, from its arguments, GH_REPO or this folder
-gh_owner() {
-  local arg before='' flag='' place='' org=''
-  local api_path='^(https://api\.github\.com)?/?(repos|orgs)/([A-Za-z0-9_-]+)([/?]|$)'
+# The accounts that a call of gh may be about, the likeliest first: those of -R, else those its arguments name, else
+# that of GH_REPO or of this folder
+gh_owners() {
+  local arg before='' name found=''
+  local -a repo=() named=()
+  local api_path='^(https://api\.github\.com)?/?(repos|orgs)/([^/?]+)'
   for arg; do
-    case $before in
-      -R | --repo) flag=$(owner_of "$arg") ;;
-      --org | --owner) org=$arg ;;
-      -o) [[ $1 != @(secret|variable|ruleset) ]] || org=$arg ;;
-      -b | --body | -t | --title | -c | --comment | -d | --description | --homepage | -p | --template) ;; # text
-      *)
-        case $arg in
-          --repo=*) flag=$(owner_of "${arg#*=}") ;;
-          -R?*) arg=${arg#-R} && flag=$(owner_of "${arg#=}") ;;
-          --org=* | --owner=*) org=${arg#*=} ;;
-          *)
-            if [ -n "$place" ]; then
-              :
-            elif [ "$1" = api ]; then
-              [[ ! $arg =~ $api_path ]] || place=${BASH_REMATCH[3]}
-            elif [ "$1" = repo ] || [[ $arg = https://* ]]; then
-              place=$(owner_of "$arg")
-            fi
-            ;;
-        esac
-        ;;
-    esac
+    if [[ $arg =~ [[:space:]] ]]; then
+      : # a text
+    elif [[ $before =~ ^(--repo|-[A-QS-Za-z]*R)$ ]]; then
+      name=$(owner_of "$arg") && repo+=("$name")
+    elif [[ $arg =~ ^(--repo=|-[A-QS-Za-z]*R=?)(.+)$ ]]; then
+      name=$(owner_of "${BASH_REMATCH[2]}") && repo+=("$name")
+    elif [[ $before =~ ^(--org|--owner|-o)$ ]]; then
+      named+=("$arg")
+    elif [[ $arg =~ ^(--org=|--owner=|-o=?)(.+)$ ]]; then
+      named+=("${BASH_REMATCH[2]}")
+    elif [[ $arg = *github.com[:/]* ]]; then
+      named+=("$(owner_of "$arg")")
+    elif [[ $1 = api && $arg =~ $api_path ]]; then
+      named+=("${BASH_REMATCH[3]}")
+    elif [ "$1" = repo ]; then
+      named+=("$(owner_of "$arg")")
+    fi
     before=$arg
   done
-  [ "${1:-} ${2:-}" != "repo list" ] || [[ ! ${3:-} =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] || place=$3
-  arg=${flag:-${place:-$org}}
-  # The name goes into an address at GitHub
-  if [[ $arg =~ ^[A-Za-z0-9_-]+$ ]]; then echo "$arg"; else owner_of "${GH_REPO:-}" || here; fi
+  [ "${1:-} ${2:-}" != "repo list" ] || named+=("${@:3}")
+  [ ${#repo[@]} = 0 ] || named=("${repo[@]}")
+  # The names go into addresses at GitHub
+  for name in "${named[@]}"; do
+    [[ ! $name =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] || { echo "$name" && found=1; }
+  done
+  [ -n "$found" ] || owner_of "${GH_REPO:-}" || here
 }
 
 # Unpacked aside and then renamed, so that a folder with the version's name is always whole
@@ -154,7 +190,7 @@ download() {
 }
 
 setup() {
-  local proof places place login slug id old
+  local proof place login slug id old
   if ! configured; then
     # The link stays: without the secrets it only passes on to the real gh
     sudo rm -f "$settings"
@@ -180,9 +216,8 @@ setup() {
   fi
 
   # The name on commits. GitHub links it to the App by the number of its account
-  proof=$(signed) && places=$(call "$proof" GET '/app/installations?per_page=100') || exit 1
-  place=$(jq -r 'map(select(.suspended_at == null))[0].id // empty' <<<"$places")
-  [ -n "$place" ] || fail "the App is not installed yet. On its page at GitHub: Install App."
+  proof=$(signed) && place=$(first_installation "$proof") || exit 1
+  [ -n "$place" ] || fail "$(not_installed)"
   # Any installation's login will do to look up the number of the App's account
   login=$(login "$proof" "$place") && slug=$(call "$proof" GET /app | jq -er .slug) &&
     id=$(call "$login" GET "/users/$slug%5Bbot%5D" | jq -er .id) || exit 1
@@ -193,7 +228,8 @@ setup() {
 
 if [ "${0##*/}" = gh ]; then
   if configured && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
-    GH_TOKEN=$(token "$(gh_owner "$@")") || exit 1
+    mapfile -t owners < <(gh_owners "$@")
+    GH_TOKEN=$(gh_token "${owners[@]}") || exit 1
     export GH_TOKEN
   fi
   export GH_TELEMETRY="${GH_TELEMETRY:-false}"
