@@ -139,7 +139,8 @@ for args in "pr list -R acme/tool" "pr list -Rgithub.com/acme/tool" "pr list --r
   "repo list acme" "secret list -o acme" "repo list --limit 5 acme" \
   "pr merge -s -d https://github.com/acme/tool/pull/1" "pr close -d https://github.com/acme/tool/pull/1" \
   "pr view -c https://github.com/acme/tool/pull/1" "pr create -d --repo=acme/tool" "pr create -d -R acme/tool" \
-  "pr view -wR acme/tool" "repo create --private -c acme/new"; do
+  "pr view -wR acme/tool" "repo create --private -c acme/new" \
+  "api https://api.github.com/repos/acme/tool/pulls" "api https://api.github.com/orgs/acme/repos"; do
   # shellcheck disable=SC2086 # the arguments
   ok "gh $args" "$(gh $args | account)" acme
 done
@@ -158,6 +159,8 @@ out=$(gh issue list -R cli/cli 2>"$t/err")
 ok "gh: a public repository of an account without the App" "$? ${out%-*-alex}" "0 gh issue list -R cli/cli login=login"
 out=$(cat "$t/err")
 ok "gh: and says why a private one would fail" "$(said 'not installed on the account cli') $(wc -l <"$t/err")" "1 1"
+out=$(gh repo list --limit 100 cli 2>&1 >/dev/null)
+ok "gh: every account that may be meant is named" "$(said 'not installed on the account 100 or cli\.')" 1
 echo acme >"$t/installed"
 out=$(github-app setup 2>&1 && gh api user 2>&1)
 ok "only on an organization: set up, and gh outside a repository works" "$? $(account <<<"$out" | tail -n 1) $(wc -l <<<"$out")" \

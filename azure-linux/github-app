@@ -105,7 +105,8 @@ token() {
 # gh_token [account...]: a login for the first of these with the App. Else, as public repositories are readable with
 # any login, one of the App owner's installation or of the first active one
 gh_token() {
-  local proof place='' account owner
+  local proof place='' account owner names="$*"
+  names=${names// / or }
   proof=$(signed) || exit 1
   for account; do
     place=$(installation "$proof" "$account") || exit 1
@@ -114,8 +115,8 @@ gh_token() {
   if [ -z "$place" ]; then
     owner=$(app_owner "$proof") && place=$(installation "$proof" "$owner") || exit 1
     [ -n "$place" ] || place=$(first_installation "$proof") || exit 1
-    [ -n "$place" ] || fail "$(not_installed "${1:-}")"
-    [ $# = 0 ] || echo "GitHub App: $(not_installed "$1")" >&2
+    [ -n "$place" ] || fail "$(not_installed "$names")"
+    [ $# = 0 ] || echo "GitHub App: $(not_installed "$names")" >&2
   fi
   login "$proof" "$place"
 }
@@ -155,10 +156,10 @@ gh_owners() {
       named+=("$arg")
     elif [[ $arg =~ ^(--org=|--owner=|-o=?)(.+)$ ]]; then
       named+=("${BASH_REMATCH[2]}")
-    elif [[ $arg = *github.com[:/]* ]]; then
-      named+=("$(owner_of "$arg")")
     elif [[ $1 = api && $arg =~ $api_path ]]; then
       named+=("${BASH_REMATCH[3]}")
+    elif [[ $arg = *github.com[:/]* ]]; then
+      named+=("$(owner_of "$arg")")
     elif [ "$1" = repo ]; then
       named+=("$(owner_of "$arg")")
     fi
