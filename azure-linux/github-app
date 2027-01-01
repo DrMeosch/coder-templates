@@ -103,7 +103,7 @@ token() {
 }
 
 # gh_token [account...]: a login for the first of these with the App. Else, as public repositories are readable with
-# any login, one of the App owner's installation or of the first active one
+# any login, one for the account of GH_REPO, of this folder, of the App owner or of the first active installation
 gh_token() {
   local proof place='' account owner names="$*"
   names=${names// / or }
@@ -113,7 +113,12 @@ gh_token() {
     [ -z "$place" ] || break
   done
   if [ -z "$place" ]; then
-    owner=$(app_owner "$proof") && place=$(installation "$proof" "$owner") || exit 1
+    owner=$(app_owner "$proof") || exit 1
+    for account in "$(owner_of "${GH_REPO:-}")" "$(here)" "$owner"; do
+      [ -n "$account" ] || continue
+      place=$(installation "$proof" "$account") || exit 1
+      [ -z "$place" ] || break
+    done
     [ -n "$place" ] || place=$(first_installation "$proof") || exit 1
     [ -n "$place" ] || fail "$(not_installed "$names")"
     [ $# = 0 ] || echo "GitHub App: $(not_installed "$names")" >&2

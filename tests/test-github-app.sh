@@ -147,6 +147,10 @@ done
 ok "gh: a URL in a text names no repository" "$(gh pr create --body 'see https://github.com/acme/tool' | account)" alex
 ok "gh: GH_REPO" "$(GH_REPO=acme/tool gh pr list | account)" acme
 ok "gh: the repository of the folder" "$(cd "$t/work" && gh pr list | account)" acme
+ok "gh: a text that is a link to an account without the App leaves the folder's" \
+  "$(cd "$t/work" && gh pr create --title Fix --body https://github.com/cli/x/issues/1 2>/dev/null | account)" acme
+ok "gh: -R comes before a link as text" \
+  "$(cd "$t/work" && gh pr create --title Fix --body https://github.com/alex/x/issues/1 -R acme/tool | account)" acme
 git -C "$t/work" remote add upstream https://github.com/stranger/tool
 ok "gh: upstream before origin" "$(cd "$t/work" && gh pr list | account)" stranger
 git -C "$t/work" config remote.origin.gh-resolved base

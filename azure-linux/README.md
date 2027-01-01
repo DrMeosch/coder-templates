@@ -93,8 +93,9 @@ the two secrets below, the machine is as it was, without `gh`.
   account from the address; if the App is not installed there, it stops with a message that names the account. `gh`
   takes the account named with `-R`, else one named in the command, else in `GH_REPO`, else that of the current folder,
   else the one that owns the App. If the App is not installed on the account named, `gh` says so and goes on with the
-  login of another installation (the App owner's, else the first active one): public repositories stay readable, and
-  for a private one GitHub's error follows.
+  login of another installation (that of `GH_REPO`'s account, else the current folder's, else the App owner's, else the
+  first active one): public repositories stay readable, and for a private one GitHub's error follows. A text that is
+  only the address of a repository of another account with the App makes `gh` use that account's login; `-R` settles it.
 - **Several people:** each person brings the two secrets: of an App of their own, or of a shared one. GitHub allows
   several private keys for an App, so each person can have one that can be deleted alone.
 - **Addresses:** it works for `https://github.com/...`. Addresses like `git@github.com:...` use the SSH key from your
