@@ -151,8 +151,9 @@ With `public_ip = false`, a subnet of yours has to offer, outgoing only (nothing
 - HTTPS to `open-vsx.org` (VS Code extensions)
 - the way to Coder's access URL (always: the agent is downloaded from there and stays connected to it)
 - the way to `gateway_url` and `bql_url` (for the agents)
-- with a [GitHub App](#github-under-a-name-of-its-own): HTTPS to `api.github.com` too, and to
-  `github.com` at all times
+- with a [GitHub App](#github-under-a-name-of-its-own): HTTPS to `api.github.com` too, to `github.com` at all times, and
+  to `release-assets.githubusercontent.com` (`gh`: at the first start with the App, and after a new template version with
+  a newer one)
 
 Without a way to Ubuntu, nodejs.org and npm, the first start fails and the start log in Coder ends with `SETUP FAILED`
 and the reason; restart the machine once the way is there. If the machine cannot reach Coder either, the agent never
