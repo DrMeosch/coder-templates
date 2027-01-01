@@ -19,7 +19,7 @@ ok() {
 # The editor: notes how it was started and keeps running
 cat >"$t/release/code-server-new/bin/code-server" <<S
 #!/bin/bash
-echo "\$0 \$* proxy=\${VSCODE_PROXY_URI:-none} port=\${PORT:-none} oom=\$(cat /proc/self/oom_score_adj)" >>"$t/started"
+echo "\$0 \$* proxy=\${VSCODE_PROXY_URI:-none} port=\${PORT:-none} key=\${VSCODE_KEY:-none} oom=\$(cat /proc/self/oom_score_adj)" >>"$t/started"
 exec -a "\$0" sleep 60
 S
 chmod +x "$t/release/code-server-new/bin/code-server"
@@ -41,13 +41,15 @@ export PATH=$t/bin:$PATH
 
 # copy <version> <checksum>: the script as a template with that version would have it
 copy() { sed "s|^version=.*|version=$1|; s|^sha256=.*|sha256=$2|; s|^lib=.*|lib=$lib|" "$script" >"$t/vscode.sh"; }
-run() { VSCODE_PROXY_URI=https://x.example.com PORT=1 bash "$t/vscode.sh" 2>&1; }
+secret=$(head -c 32 /dev/urandom | base64)
+run() { VSCODE_KEY=$secret VSCODE_PROXY_URI=https://x.example.com PORT=1 bash "$t/vscode.sh" 2>&1; }
 starts() { wc -l <"$t/started"; }
 stop() {
   pkill -f "$lib/code-server"
   while ! flock -n "$HOME/.cache/coder-vscode.lock" true; do sleep 0.1; done
 }
-settings=$HOME/.local/share/code-server/User/settings.json
+data=$HOME/.local/share/code-server
+settings=$data/User/settings.json
 
 : >"$t/offline"
 copy 1.0.0 "$sum"
@@ -69,22 +71,35 @@ line=$(tail -1 "$t/started")
 for flag in "--bind-addr 127.0.0.1:13337" "--auth none" --disable-telemetry --disable-update-check; do
   ok "started with $flag" "$(grep -c -- "$flag" <<<"$line")" 1
 done
-ok "without Coder's proxy address and PORT, killable when memory runs out" "${line#*proxy=}" "none port=none oom=0"
+ok "without Coder's proxy address and PORT, killable when memory runs out" "${line#*proxy=}" "none port=none key=none oom=0"
 ok "telemetry off in a new settings file" "$(jq -r '."telemetry.telemetryLevel"' "$settings")" off
+ok "the key for logins is the given one, for this user only" \
+  "$(base64 "$data/serve-web-key-half") $(stat -c %a "$data/serve-web-key-half")" "$secret 600"
+ok "git in VS Code uses its own GitHub login, the terminal does not" \
+  "$(jq -c '[."git.useIntegratedAskPass", ."github.gitAuthentication", ."git.terminalAuthentication"]' "$data/Machine/settings.json")" \
+  "[true,true,false]"
 run >/dev/null
 ok "a second run starts no second editor" "$(starts)" 1
+stop
+# As Coder's agent writes it at every start
+printf '{\n\t"git.useIntegratedAskPass": false,\n\t"github.gitAuthentication": false\n}' >"$data/Machine/settings.json"
+secret=
+run >/dev/null
+ok "what Coder's agent switched off is on again" \
+  "$(jq -c '[."git.useIntegratedAskPass", ."github.gitAuthentication"]' "$data/Machine/settings.json")" "[true,true]"
+ok "without a given key the old one stays" "$(stat -c %s "$data/serve-web-key-half")" 32
 stop
 
 : >"$t/offline"
 copy 2.0.0 "$sum"
 out=$(run)
 ok "a newer version that cannot be loaded: the old one starts" "$? $(starts) $(readlink "$lib/code-server")" \
-  "0 2 code-server-1.0.0"
+  "0 3 code-server-1.0.0"
 stop
 rm "$t/offline"
 run >/dev/null
 ok "the newer version at a later start, the old one removed" "$(installed)" "code-server code-server-2.0.0"
-ok "and it is the one that runs" "$(starts) $(grep -c "$lib/code-server/bin" <<<"$(tail -1 "$t/started")")" "3 1"
+ok "and it is the one that runs" "$(starts) $(grep -c "$lib/code-server/bin" <<<"$(tail -1 "$t/started")")" "4 1"
 stop
 
 # The person's own settings file: <name> <content> <expected content>
