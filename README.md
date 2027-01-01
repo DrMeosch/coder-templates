@@ -10,7 +10,7 @@ The templates contain no account, network or address. Everything that belongs to
 
 ## Checks
 
-Every pull request runs them (`.github/workflows/checks.yml`). Locally, with Terraform 1.14 or newer, ShellCheck, Python 3, OpenSSL, curl and jq (`tests/test-atwork.sh` also needs `sudo` without a password):
+Every pull request runs them (`.github/workflows/checks.yml`). Locally, with Terraform 1.14 or newer, ShellCheck, Python 3, OpenSSL, curl and jq (`tests/test-atwork.sh` also needs `sudo` without a password, `tests/test-vscode.sh` needs Linux for `flock` and `choom`):
 
 ```sh
 terraform fmt -check -recursive
