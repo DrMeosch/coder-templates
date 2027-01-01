@@ -40,17 +40,22 @@ class H(http.server.BaseHTTPRequestHandler):
         data = json.dumps(body).encode()
         self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
     def handle_any(self):
+        if self.command == "POST" and os.path.exists(t + "/hiccup"):
+            os.remove(t + "/hiccup")
+            return self.answer(503, {"message": "unavailable"})
         bearer = self.headers["Authorization"].removeprefix("Bearer ")
         call = self.command + " " + self.path
         if call == "GET /users/helper%5Bbot%5D" and bearer in logins: return self.answer(200, {"id": 777})
         if not is_app(bearer): return self.answer(401, {"message": "A JSON web token could not be decoded"})
-        if call == "GET /app": return self.answer(200, {"slug": "helper"})
-        if call == "GET /app/installations":
-            names = open(t + "/installed").read().split()
-            return self.answer(200, [{"id": 50 + i, "account": {"login": n}} for i, n in enumerate(names)])
-        if call == "POST /app/installations/50/access_tokens":
-            logins.append(f"login-{len(logins) + 1}")
-            return self.answer(201, {"token": logins[-1]})
+        if call == "GET /app": return self.answer(200, {"slug": "helper", "owner": {"login": "alex"}})
+        names = open(t + "/installed").read().split()
+        if call == "GET /app/installations?per_page=100":
+            return self.answer(200, [{"id": 50 + i, "suspended_at": None} for i in range(len(names))])
+        for i, n in enumerate(names):
+            if call == f"GET /users/{n}/installation": return self.answer(200, {"id": 50 + i})
+            if call == f"POST /app/installations/{50 + i}/access_tokens":
+                logins.append(f"login-{len(logins) + 1}-{n}")
+                return self.answer(201, {"token": logins[-1]})
         self.answer(404, {"message": "Not Found"})
     do_GET = do_POST = handle_any
 s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -81,7 +86,7 @@ sed "s|^api=.*|api=http://127.0.0.1:$(cat "$t/port")|; s|^bin=.*|bin=$t/bin|; s|
 chmod +x "$t/bin/github-app"
 
 # What git gets for an address at GitHub
-ask() { printf 'protocol=https\nhost=%s\n\n' "${1:-github.com}" | git credential fill 2>&1; }
+ask() { printf 'protocol=https\nhost=%s\npath=%s\n\n' "${1:-github.com}" "${2:-}" | git credential fill 2>&1; }
 password() { ask "$@" | sed -n 's/^password=//p'; }
 said() { grep -c -- "$1" <<<"$out"; }
 
@@ -92,14 +97,14 @@ export GITHUB_APP_ID=12345 GITHUB_APP_PRIVATE_KEY
 GITHUB_APP_PRIVATE_KEY=$(cat "$t/key.pem")
 : >"$t/offline"
 out=$(github-app setup 2>&1)
-ok "gh cannot be loaded: said, and git works" "$? $(said 'could not be installed') $(password)" "0 1 login-2"
+ok "gh cannot be loaded: said, and git works" "$? $(said 'could not be installed') $(password)" "0 1 login-2-alex"
 rm "$t/offline"
 out=$(github-app setup 2>&1)
 ok "set up, and says under which name" "$? $out" "0 GitHub: git and gh work as helper[bot]."
-ok "a new login for every call" "$(password) $(password)" "login-4 login-5"
+ok "a new login for every call" "$(password) $(password)" "login-4-alex login-5-alex"
 ok "git gets a user name with it" "$(ask | grep -c '^username=x-access-token$')" 1
 ok "no login for another host" "$(password example.com)" ""
-ok "gh has a login too, and its arguments" "$(gh pr create --title 'a b')" "gh pr create --title a b login=login-7"
+ok "gh has a login too, and its arguments" "$(gh pr create --title 'a b')" "gh pr create --title a b login=login-7-alex"
 ok "a login of the person's own stays" "$(GH_TOKEN=own gh x)" "gh x login=own"
 git init -q "$t/repo"
 git -C "$t/repo" commit -q --allow-empty -m test
@@ -122,6 +127,37 @@ for form in "without line breaks:${pem//$'\n'/}" "with spaces for them:${pem//$'
 done
 GITHUB_APP_PRIVATE_KEY=$pem
 
+# The installation of the account that owns the repository, also among those of strangers
+echo stranger alex acme >"$t/installed"
+account() { sed 's/.*login-[0-9]*-//'; }
+ok "git: the login of the repository's account" \
+  "$(password github.com acme/tool.git | account) $(password github.com alex/x | account)" "acme alex"
+git init -q "$t/work"
+git -C "$t/work" remote add origin git@github.com:acme/tool.git
+for args in "pr list -R acme/tool" "pr list -Rgithub.com/acme/tool" "pr list --repo=https://github.com/acme/tool" \
+  "repo clone acme/tool" "pr view https://github.com/acme/tool/pull/1" "api repos/acme/tool/pulls" "api /orgs/acme" \
+  "repo list acme" "secret list -o acme"; do
+  # shellcheck disable=SC2086 # the arguments
+  ok "gh $args" "$(gh $args | account)" acme
+done
+ok "gh: a URL in a text names no repository" "$(gh pr create --body https://github.com/acme/tool | account)" alex
+ok "gh: GH_REPO" "$(GH_REPO=acme/tool gh pr list | account)" acme
+ok "gh: the repository of the folder" "$(cd "$t/work" && gh pr list | account)" acme
+git -C "$t/work" remote add upstream https://github.com/stranger/tool
+ok "gh: upstream before origin" "$(cd "$t/work" && gh pr list | account)" stranger
+git -C "$t/work" config remote.origin.gh-resolved base
+ok "gh: the repository set as default first" "$(cd "$t/work" && gh pr list | account)" acme
+ok "gh outside a repository: the App's own account" "$(gh api user | account)" alex
+out=$(ask github.com nobody/x)
+ok "git: a missing installation names the account" \
+  "$(said 'not installed on the account nobody') $(said 'Username\|terminal prompts')" "1 0"
+out=$(gh pr list -R nobody/x 2>&1)
+ok "gh: a missing installation names the account" "$? $(said 'not installed on the account nobody')" "1 1"
+: >"$t/hiccup"
+ok "a passing error of GitHub leaves one clean login" \
+  "$(password | grep -c '^login-[0-9]*-alex$') $(password | wc -l)" "1 1"
+echo alex >"$t/installed"
+
 # wrong <what> <part of the message>: setup, git and gh all say why, and git does not go on to ask for a password
 wrong() {
   out=$(github-app setup 2>&1)
@@ -137,9 +173,7 @@ GITHUB_APP_PRIVATE_KEY=SHA256:abc wrong "not a key" "is not a private key"
 GITHUB_APP_ID=999 wrong "another App's ID" "GitHub refuses the key: A JSON web token could not be decoded"
 GITHUB_APP_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null) wrong "another App's key" "GitHub refuses the key"
 : >"$t/installed"
-wrong "not installed" "not installed yet"
-echo alex sam >"$t/installed"
-wrong "on two accounts" "several accounts (alex, sam)"
+wrong "not installed" "the App is not installed"
 echo alex >"$t/installed"
 ok "a failed start keeps the App's name" "$(git config --system --includes user.name)" "helper[bot]"
 

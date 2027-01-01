@@ -74,25 +74,32 @@ the two secrets below, the machine is as it was, without `gh`.
 
 1. At GitHub, open Settings > Developer settings > GitHub Apps > **New GitHub App** (for an organization, its own
    settings). Name: this is the name on commits and pull requests. Homepage URL: any address. Webhook: take the tick at
-   "Active" away. Where it can be installed: **Only on this account**.
+   "Active" away. "Where can this GitHub App be installed?": **Only on this account** if all the repositories belong to
+   the account that owns the App; **Any account** if it is also to work for an organization or another account.
 2. Repository permissions: **Contents** and **Pull requests**, both "Read and write". As you need them: **Workflows**
    "Read and write" (without it GitHub refuses a push that changes a file in `.github/workflows`), **Issues** "Read and
    write", and **Actions**, **Checks** and **Commit statuses** "Read-only" (to see the results of checks).
 3. Create the App, note the **App ID** on its page, and press **Generate a private key** there: a `.pem` file is
    downloaded.
-4. On the same page, **Install App**: choose the account, then all or selected repositories.
+4. On the same page, **Install App**: choose the account, then all or selected repositories. Do this for every
+   account whose repositories it is to reach.
 5. In Coder (account settings, Secrets) add two secrets with these environment variable names: `GITHUB_APP_ID` (the
    App ID) and `GITHUB_APP_PRIVATE_KEY` (the whole content of the `.pem` file). Restart the machine. The start log says
    `GitHub: git and gh work as ...`, or what is wrong; so do `git` and `gh`.
 
 - **Long jobs:** a login of an App lasts one hour. Every call of `git` and `gh` gets a new one, so hours of work and a
   stop of the machine make no difference. Only a single command that runs longer than an hour (`gh ... --watch`) loses it.
+- **Several accounts:** each call uses the installation on the account that owns the repository: the one `git` asks
+  for, or for `gh` the one named in the command (for example with `-R`) or in `GH_REPO`, else the one of the current
+  folder. Outside a repository, `gh` uses the installation on the account that owns the App; for another one, name a
+  repository of it (`GH_REPO=owner/repo gh ...`). If the App is not installed on an account, the message names it.
 - **Several people:** each person brings the two secrets: of an App of their own, or of a shared one. GitHub allows
   several private keys for an App, so each person can have one that can be deleted alone.
 - **Addresses:** it works for `https://github.com/...`. Addresses like `git@github.com:...` use the SSH key from your
   Coder account, as before.
 - **Your own name:** `user.name` and `user.email` in your `~/.gitconfig` come before the App's name on commits.
-- **Other programs** get a login from `github-app token`.
+- **Other programs** get a login from `github-app token`, for the account of the current folder, as above.
+- **Telemetry of `gh`** is off (`GH_TELEMETRY=false`, unless you set it yourself).
 
 ## What your installation needs
 
