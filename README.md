@@ -14,9 +14,10 @@ Every pull request runs them (`.github/workflows/checks.yml`). Locally, with Ter
 
 ```sh
 terraform fmt -check -recursive
-shellcheck azure-linux/start.sh azure-linux/vscode.sh azure-linux/atwork tests/*.sh
+shellcheck azure-linux/start.sh azure-linux/vscode.sh azure-linux/github-app azure-linux/atwork tests/*.sh
 tests/test-atwork.sh azure-linux/atwork
 tests/test-vscode.sh azure-linux/vscode.sh
+tests/test-github-app.sh azure-linux/github-app
 tests/lifecycle.sh   # create, stop, resize, newer template, delete against a fake Azure; touches no cloud
 ```
 

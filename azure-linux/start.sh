@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs as "coder" at every start of the machine; commands from the chat wait for it. Installs what is missing and
-# writes the settings of the three agents. GATEWAY_URL and BQL_URL come from main.tf, LITELLM_API_KEY and BQL_TOKEN
-# from the person's secrets in Coder.
+# writes the settings of the three agents. GATEWAY_URL and BQL_URL come from main.tf, LITELLM_API_KEY, BQL_TOKEN and
+# the two of github-app from the person's secrets in Coder.
 set -euo pipefail
 
 node=v24.24.0
@@ -117,3 +117,5 @@ merge() {
 for name in LITELLM_API_KEY BQL_TOKEN; do
   [ -n "${!name:-}" ] || echo "MISSING: add the secret $name in Coder (account settings, Secrets), then restart the machine."
 done
+
+/usr/local/bin/github-app setup || echo "GitHub does not work yet, see above. The rest of the machine does."

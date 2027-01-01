@@ -65,6 +65,35 @@ atwork codex exec "..."   # or: atwork claude -p "...", atwork pi -p "...", or a
 While the command runs, the machine reports "working" to Coder and is not stopped. The idle time starts again after
 the last report. The command keeps its own output, signals and exit code.
 
+## GitHub, under a name of its own
+
+With a GitHub App, `git` and the GitHub command line `gh` on a machine reach the repositories that the App is installed
+on, also private ones. So the agents clone, push branches and open pull requests there as `<name of the App>[bot]`, not
+as you. What they may do is decided only at GitHub: by the App's permissions and the repositories you choose. Without
+the two secrets below, the machine is as it was, without `gh`.
+
+1. At GitHub, open Settings > Developer settings > GitHub Apps > **New GitHub App** (for an organization, its own
+   settings). Name: this is the name on commits and pull requests. Homepage URL: any address. Webhook: take the tick at
+   "Active" away. Where it can be installed: **Only on this account**.
+2. Repository permissions: **Contents** and **Pull requests**, both "Read and write". As you need them: **Workflows**
+   "Read and write" (without it GitHub refuses a push that changes a file in `.github/workflows`), **Issues** "Read and
+   write", and **Actions**, **Checks** and **Commit statuses** "Read-only" (to see the results of checks).
+3. Create the App, note the **App ID** on its page, and press **Generate a private key** there: a `.pem` file is
+   downloaded.
+4. On the same page, **Install App**: choose the account, then all or selected repositories.
+5. In Coder (account settings, Secrets) add two secrets with these environment variable names: `GITHUB_APP_ID` (the
+   App ID) and `GITHUB_APP_PRIVATE_KEY` (the whole content of the `.pem` file). Restart the machine. The start log says
+   `GitHub: git and gh work as ...`, or what is wrong; so do `git` and `gh`.
+
+- **Long jobs:** a login of an App lasts one hour. Every call of `git` and `gh` gets a new one, so hours of work and a
+  stop of the machine make no difference. Only a single command that runs longer than an hour (`gh ... --watch`) loses it.
+- **Several people:** each person brings the two secrets: of an App of their own, or of a shared one. GitHub allows
+  several private keys for an App, so each person can have one that can be deleted alone.
+- **Addresses:** it works for `https://github.com/...`. Addresses like `git@github.com:...` use the SSH key from your
+  Coder account, as before.
+- **Your own name:** `user.name` and `user.email` in your `~/.gitconfig` come before the App's name on commits.
+- **Other programs** get a login from `github-app token`.
+
 ## What your installation needs
 
 **Coder** 2.40.4 or newer (the template needs Terraform 1.14 or newer, which Coder brings along).
@@ -113,6 +142,8 @@ With `public_ip = false`, a subnet of yours has to offer, outgoing only (nothing
 - HTTPS to `open-vsx.org` (VS Code extensions)
 - the way to Coder's access URL (always: the agent is downloaded from there and stays connected to it)
 - the way to `gateway_url` and `bql_url` (for the agents)
+- with a [GitHub App](#github-under-a-name-of-its-own): HTTPS to `api.github.com` too, and to
+  `github.com` at all times
 
 Without a way to Ubuntu, nodejs.org and npm, the first start fails and the start log in Coder ends with `SETUP FAILED`
 and the reason; restart the machine once the way is there. If the machine cannot reach Coder either, the agent never
@@ -133,7 +164,8 @@ the right to delete addresses until every machine has been updated or deleted.
 **Each person** stores two [user secrets](https://coder.com/docs) in Coder (account settings, Secrets), with these
 environment variable names: `LITELLM_API_KEY` (the person's gateway key) and `BQL_TOKEN` (the person's token of the
 search server). They arrive on the person's own machines only, the same on each, and no file there holds them. Without them
-the machine starts, and the start log says what is missing.
+the machine starts, and the start log says what is missing. Two more are optional, for
+[GitHub](#github-under-a-name-of-its-own).
 
 ## Variables
 
@@ -176,6 +208,7 @@ machine may leave it behind.
 - `unused.pub`: Azure insists on an SSH key for a new machine. The private half of this one was thrown away, and the
   first boot removes the key from the machine. You can put a key of your own there instead.
 - Node.js and the agents are installed in fixed versions, listed at the top of `start.sh`, VS Code in the one in
-  `vscode.sh`. The first start of a new machine takes several minutes; commands from Coder's chat tools wait for it.
+  `vscode.sh`, `gh` in the one in `github-app`. The first start of a new machine takes several minutes; commands from
+  Coder's chat tools wait for it.
 - The agents run without asking before they act. That is the purpose of an own machine; give it no more network access
   than you would give them.

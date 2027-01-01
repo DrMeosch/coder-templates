@@ -120,6 +120,7 @@ resource "coder_agent" "main" {
   startup_script = join("\n", [
     "echo ${filebase64("${path.module}/atwork")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/atwork",
     "echo ${filebase64("${path.module}/vscode.sh")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/coder-vscode",
+    "echo ${filebase64("${path.module}/github-app")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/github-app",
     # Beside start.sh, so that an install there that fails or hangs does not keep VS Code from starting. The wait at
     # the end holds the start log open until both are done, also when start.sh fails
     "bash /usr/local/bin/coder-vscode & trap wait EXIT",

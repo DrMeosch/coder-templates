@@ -1,0 +1,155 @@
+#!/bin/bash
+# GitHub for git and gh, as a GitHub App. A login of an App lasts one hour, so every call gets a new one, signed for
+# with the App's key; nothing is kept. GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are the person's secrets in Coder;
+# without both, git and gh work as if this were not here.
+#   github-app setup    at every start of the machine, by start.sh
+#   github-app token    prints a login, for other programs
+#   github-app get      git asks for a login (gitcredentials(7))
+#   gh ...              a link to this file: the real gh, with a login
+set -uo pipefail
+
+gh_version=2.108.0
+gh_sha256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+api=https://api.github.com
+bin=/usr/local/bin
+lib=/usr/local/lib
+settings=/etc/github-app.gitconfig # read by git through /etc/gitconfig, so the person's ~/.gitconfig comes after it
+
+fail() {
+  echo "GitHub App: $1" >&2
+  exit 1
+}
+
+configured() { [ -n "${GITHUB_APP_ID:-}${GITHUB_APP_PRIVATE_KEY:-}" ]; }
+
+base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# The key as OpenSSL wants it, also when its line breaks were lost or became \n on the way
+key() {
+  local text=${GITHUB_APP_PRIVATE_KEY//\\n/ }
+  [[ $text =~ -----BEGIN\ ([A-Z ]*PRIVATE\ KEY)-----(.*)-----END ]] || return 1
+  printf -- '-----BEGIN %s-----\n%s\n-----END %s-----\n' "${BASH_REMATCH[1]}" \
+    "$(fold -w 64 <<<"${BASH_REMATCH[2]//[^A-Za-z0-9+\/=]/}")" "${BASH_REMATCH[1]}"
+}
+
+# What proves to GitHub that this is the App: valid for some minutes, dated back a little for a clock that is ahead
+signed() {
+  local id now head signature
+  [ -n "${GITHUB_APP_ID:-}" ] || fail "the secret GITHUB_APP_ID is missing in Coder (account settings, Secrets)."
+  [ -n "${GITHUB_APP_PRIVATE_KEY:-}" ] ||
+    fail "the secret GITHUB_APP_PRIVATE_KEY is missing in Coder (account settings, Secrets)."
+  id=${GITHUB_APP_ID//[[:space:]]/}
+  now=$(date +%s)
+  head=$(printf '{"alg":"RS256","typ":"JWT"}' | base64url).$(jq -cnj --arg id "$id" --argjson now "$now" \
+    '{iss: $id, iat: ($now - 60), exp: ($now + 480)}' | base64url)
+  signature=$(printf %s "$head" | openssl dgst -sha256 -sign <(key) -binary 2>/dev/null | base64url) ||
+    fail "the secret GITHUB_APP_PRIVATE_KEY is not a private key. It is the whole content of the .pem file from GitHub."
+  echo "$head.$signature"
+}
+
+# call <proof or login> <method> <path>
+call() {
+  local answer status
+  answer=$(printf 'Authorization: Bearer %s\n' "$1" | curl -sS --connect-timeout 10 --max-time 30 --retry 2 \
+    -X "$2" -H @- -H 'Accept: application/vnd.github+json' -w '\n%{http_code}' "$api$3") ||
+    fail "$api cannot be reached."
+  status=${answer##*$'\n'}
+  answer=${answer%$'\n'*}
+  case $status in
+    2??) printf '%s\n' "$answer" ;;
+    401) fail "GitHub refuses the key: $(jq -r .message <<<"$answer" 2>/dev/null). GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY must be of the same App, and the key must still be listed there." ;;
+    *) fail "GitHub answers $status to $3: $(jq -r .message <<<"$answer" 2>/dev/null)" ;;
+  esac
+}
+
+# login <proof>
+login() {
+  local places answer
+  places=$(call "$1" GET /app/installations) || exit 1
+  case $(jq length <<<"$places") in
+    0) fail "the App is not installed yet. On its page at GitHub: Install App." ;;
+    1) ;;
+    *) fail "the App is installed on several accounts ($(jq -r 'map(.account.login) | join(", ")' <<<"$places")); it can be on one only." ;;
+  esac
+  answer=$(call "$1" POST "/app/installations/$(jq -r '.[0].id' <<<"$places")/access_tokens") || exit 1
+  jq -er .token <<<"$answer" || fail "GitHub gave no login."
+}
+
+token() {
+  local proof
+  proof=$(signed) || exit 1
+  login "$proof"
+}
+
+# Unpacked aside and then renamed, so that a folder with the version's name is always whole
+download() {
+  local file status=1
+  file=$(mktemp) &&
+    curl -fsSL --retry 3 --connect-timeout 20 --speed-limit 10000 --speed-time 60 -o "$file" \
+      "https://github.com/cli/cli/releases/download/v$gh_version/gh_${gh_version}_linux_amd64.tar.gz" &&
+    echo "$gh_sha256  $file" | sha256sum --check --quiet &&
+    sudo rm -rf "$lib/gh.new" &&
+    sudo mkdir -p "$lib/gh.new" &&
+    sudo tar -xzf "$file" -C "$lib/gh.new" --strip-components=1 --no-same-owner &&
+    sudo mv -T "$lib/gh.new" "$lib/gh-$gh_version" &&
+    status=0
+  rm -f "$file"
+  return "$status"
+}
+
+setup() {
+  local proof login slug id old
+  if ! configured; then
+    # The link stays: without the secrets it only passes on to the real gh
+    sudo rm -f "$settings"
+    return
+  fi
+
+  # First, so that a git command on a machine whose setup fails says why
+  git config --system --get-all include.path 2>/dev/null | grep -qxF "$settings" ||
+    sudo git config --system --add include.path "$settings"
+  sudo git config --file "$settings" credential.https://github.com.helper "$bin/github-app"
+
+  if [ -d "$lib/gh-$gh_version" ] || download; then
+    sudo ln -sfn "gh-$gh_version" "$lib/gh"
+    sudo ln -sfn github-app "$bin/gh"
+    for old in "$lib"/gh-*; do
+      [ "$old" -ef "$lib/gh" ] || sudo rm -rf "$old"
+    done
+  else
+    echo "GitHub App: gh $gh_version could not be installed, see above (it comes from github.com). git works without it;" \
+      "the next start of the machine tries again." >&2
+  fi
+
+  # The name on commits. GitHub links it to the App by the number of its account
+  proof=$(signed) && login=$(login "$proof") && slug=$(call "$proof" GET /app | jq -er .slug) &&
+    id=$(call "$login" GET "/users/$slug%5Bbot%5D" | jq -er .id) || exit 1
+  sudo git config --file "$settings" user.name "${slug}[bot]"
+  sudo git config --file "$settings" user.email "$id+${slug}[bot]@users.noreply.github.com"
+  echo "GitHub: git and gh work as ${slug}[bot]."
+}
+
+if [ "${0##*/}" = gh ]; then
+  if configured && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    GH_TOKEN=$(token) || exit 1
+    export GH_TOKEN
+  fi
+  export GH_TELEMETRY="${GH_TELEMETRY:-false}"
+  exec "$lib/gh/bin/gh" "$@"
+fi
+
+case ${1:-} in
+  setup) setup ;;
+  token) token ;;
+  get)
+    configured || exit 0
+    # Without "quit", git would go on and ask for a password, which hides the reason
+    login=$(token) || { echo quit=1; exit 0; }
+    printf 'username=x-access-token\npassword=%s\n' "$login"
+    ;;
+  store | erase) ;; # git reports whether a login worked; nothing is kept here
+  *)
+    echo "usage: github-app setup|token" >&2
+    exit 2
+    ;;
+esac
