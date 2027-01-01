@@ -43,16 +43,35 @@ Coder's own button "VS Code Desktop", which opens an editor installed on your co
 - **Trust what runs on your machine:** VS Code and its previews are served under Coder's own address, not an address
   of their own. So a web page from the machine, for example a preview, runs with your Coder login: it can act in Coder
   as you, up to creating an API token for your whole account. A bad package or a misled agent that serves such a page
-  could take over your login, and with an administrator's login the server. The template adds no protection against
-  this.
+  could take over your login, and with an administrator's login the server. The same goes for your GitHub login, once
+  you are signed in to GitHub in VS Code. The template adds no protection against this.
 - **Telemetry is off** in the editor and its built-in extensions, and other extensions are told so
   (`telemetry.telemetryLevel`, set back to `off` at every start). That is not "no connection at all": the editor asks
   open-vsx.org when you look for extensions, and an extension that you install can ignore the setting.
+- **GitHub and Copilot:** see the [next section](#github-and-copilot-in-vs-code).
 - **An open tab counts as use:** the machine is not stopped while one is open, also a forgotten one. It is stopped
   2 hours after the last tab is closed. The machine's own page in Coder counts like that too, while it is open.
 - **No update check.** The version is fixed in `vscode.sh`; a new one comes with a new version of the template.
 - If a version cannot be loaded, the machine starts anyway and the start log says so; a version that is there goes on.
   The editor's own log is `~/.cache/coder-vscode.log`.
+
+### GitHub and Copilot in VS Code
+
+Press **Sign In** in the chat on the right (or the person at the bottom left), then **Continue with GitHub** and
+**Copy & Continue to Browser**. Paste the code on GitHub's page. Chat, agent and suggestions of GitHub Copilot come with
+VS Code; they need your own GitHub account with a Copilot plan. Other extensions, such as GitHub Pull Requests, use the
+same sign-in; some ask once whether they may.
+
+- **How long it lasts:** over a reload, a stop of the machine and a new template version, and for all your machines. It
+  is kept in your browser, encrypted, and in no file on a machine. Another browser needs a sign-in of its own; so do all
+  after you make a new SSH key in Coder, which the encryption depends on.
+- **Commit and Push in VS Code:** Push uses your GitHub login, after you allow it once. With a
+  [GitHub App](#github-under-a-name-of-its-own) on the machine, it uses the App's instead. The name on a commit is
+  always the `user.name` of git: with the App its name, unless you set your own.
+- **The terminal in VS Code does not get your GitHub login,** because agents run there without asking. The template sets
+  this at every start (`git.terminalAuthentication`).
+- **Telemetry** of Copilot is off with that of the editor. Your questions, and the code that Copilot needs for an
+  answer, do go to GitHub.
 
 ## Long jobs: `atwork`
 
@@ -149,6 +168,7 @@ With `public_ip = false`, a subnet of yours has to offer, outgoing only (nothing
 - HTTPS to `github.com` and `release-assets.githubusercontent.com` (VS Code: at the first start, and after a new
   template version with a newer one)
 - HTTPS to `open-vsx.org` (VS Code extensions)
+- for GitHub and Copilot in VS Code: HTTPS to `github.com`, `api.github.com` and `*.githubcopilot.com` at all times
 - the way to Coder's access URL (always: the agent is downloaded from there and stays connected to it)
 - the way to `gateway_url` and `bql_url` (for the agents)
 - with a [GitHub App](#github-under-a-name-of-its-own): HTTPS to `api.github.com` too, to `github.com` at all times, and

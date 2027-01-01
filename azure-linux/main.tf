@@ -123,7 +123,8 @@ resource "coder_agent" "main" {
     "echo ${filebase64("${path.module}/github-app")} | base64 -d | sudo install -m 755 /dev/stdin /usr/local/bin/github-app",
     # Beside start.sh, so that an install there that fails or hangs does not keep VS Code from starting. The wait at
     # the end holds the start log open until both are done, also when start.sh fails
-    "bash /usr/local/bin/coder-vscode & trap wait EXIT",
+    # VSCODE_KEY: secret, and the same on all machines of a person (from the SSH key that Coder keeps for them)
+    "VSCODE_KEY=${base64sha256("vscode ${data.coder_workspace_owner.me.ssh_private_key}")} bash /usr/local/bin/coder-vscode & trap wait EXIT",
     file("${path.module}/start.sh"),
   ])
 }
